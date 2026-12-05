@@ -1,0 +1,113 @@
+name: core-installer
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: write
+
+env:
+  PYTHONUTF8: "1"
+  PYTHONIOENCODING: utf-8
+
+jobs:
+  package:
+    if: github.repository == 'Margo1Di/uchenik-build'
+    name: package-${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            sep: ";"
+            bundles: "--bundles nsis"
+          - os: macos-15
+            target: aarch64-apple-darwin
+            sep: ":"
+            bundles: "--bundles dmg,app"
+          - os: macos-15-intel
+            target: x86_64-apple-darwin
+            sep: ":"
+            bundles: "--bundles dmg,app"
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Test core without network calls
+        run: |
+          python -m pip install --disable-pip-version-check -r core/requirements.txt
+          python -m unittest discover -s core/tests -p 'test_*.py'
+          python -m uchenik --measure > measure-source.json
+        env:
+          PYTHONPATH: core
+      - name: Freeze core
+        shell: bash
+        run: |
+          python -m pip install --disable-pip-version-check pyinstaller==6.16.0
+          if [ "$(uname)" = "Darwin" ]; then python probes/rename-python-bundle.py; fi
+          pyinstaller --noconfirm --clean --onefile --noconsole --name uchenik-core \
+            --paths core \
+            --add-data "ui${{ matrix.sep }}ui" \
+            --collect-submodules uchenik \
+            --hidden-import openai \
+            --hidden-import mcp.server.fastmcp \
+            --hidden-import mcp.server.stdio \
+            --exclude-module mcp.cli \
+            --exclude-module openai.helpers \
+            core/launch.py
+          mkdir -p src-tauri/binaries
+          if [ "${{ matrix.os }}" = "windows-latest" ]; then
+            cp dist/uchenik-core.exe "src-tauri/binaries/uchenik-core-${{ matrix.target }}.exe"
+            ./dist/uchenik-core.exe --measure > measure-frozen.json || true
+          else
+            cp dist/uchenik-core "src-tauri/binaries/uchenik-core-${{ matrix.target }}"
+            chmod +x "src-tauri/binaries/uchenik-core-${{ matrix.target }}"
+            ./dist/uchenik-core --measure > measure-frozen.json || true
+          fi
+      - name: Install Tauri CLI
+        run: npm install
+      - name: Make icons
+        run: npx tauri icon src-tauri/icons/icon.png -o src-tauri/icons
+      - name: Build unsigned installer
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: .
+          tagName: uchenik-core-${{ github.run_id }}-${{ matrix.target }}
+          releaseName: Ученик 0.1.4 черновик
+          releaseBody: Неподписанное ядро. Ключ вводит ученик у себя. Платные вызовы сборка не делает.
+          releaseDraft: true
+          prerelease: true
+          args: ${{ matrix.bundles }}
+      - name: Capture the real app window
+        if: always()
+        shell: bash
+        run: |
+          if [ "${{ matrix.os }}" = "windows-latest" ]; then
+            powershell.exe -NoProfile -ExecutionPolicy Bypass -File probes/capture-window.ps1 || true
+          else
+            bash probes/capture-window.sh
+          fi
+      - name: Upload measure and bundles
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: uchenik-${{ matrix.target }}
+          if-no-files-found: warn
+          path: |
+            measure-source.json
+            measure-frozen.json
+            app-window.png
+            window-list.txt

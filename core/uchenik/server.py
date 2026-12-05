@@ -1,0 +1,237 @@
+from __future__ import annotations
+
+import json
+import mimetypes
+import socket
+import socketserver
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
+
+from uchenik import __version__
+from uchenik.browser import open_course, read_course, read_open_page
+from uchenik.dialogue import MODEL_CALLS, reply
+from uchenik.learn import import_course, import_directory, import_files
+from uchenik.paths import ui_dir
+from uchenik.settings import load_public, save_settings
+from uchenik.store import connect, list_documents, list_tasks, list_turns, search
+
+HOST = "127.0.0.1"
+PORT = 8765
+STARTED = time.perf_counter()
+
+
+class LoopbackServer(ThreadingHTTPServer):
+    """Слушает только 127.0.0.1 и не делает обратный DNS.
+
+    Обычный HTTPServer.server_bind вызывает socket.getfqdn. На macOS это
+    уходит в mDNS и система показывает запрос на поиск устройств в локальной сети.
+    """
+
+    address_family = socket.AF_INET
+    allow_reuse_address = 1
+
+    def server_bind(self) -> None:
+        socketserver.TCPServer.server_bind(self)
+        host = self.server_address[0]
+        if host != "127.0.0.1":
+            raise OSError("Ядро слушает только 127.0.0.1.")
+        self.server_name = "127.0.0.1"
+        self.server_port = self.server_address[1]
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, fmt: str, *args) -> None:
+        return
+
+    def _send(self, code: int, payload: dict | None = None, body: bytes | None = None, content_type: str = "application/json; charset=utf-8") -> None:
+        if payload is not None:
+            body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        data = body or b""
+        self.send_response(code)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _read_json(self) -> dict:
+        length = int(self.headers.get("Content-Length") or "0")
+        if length > 8_000_000:
+            raise ValueError("too large")
+        raw = self.rfile.read(length) if length else b"{}"
+        found = json.loads(raw.decode("utf-8"))
+        if not isinstance(found, dict):
+            raise ValueError("object required")
+        return found
+
+    def _guard(self) -> bool:
+        host = (self.headers.get("Host") or "").split(":")[0]
+        if host not in {"127.0.0.1", "localhost"}:
+            self._send(403, {"error": "Только локальное ядро."})
+            return False
+        return True
+
+    def do_GET(self) -> None:  # noqa: N802
+        if not self._guard():
+            return
+        parsed = urlparse(self.path)
+        if parsed.path == "/health":
+            self._send(200, health())
+            return
+        if parsed.path == "/v1/settings":
+            self._send(200, load_public())
+            return
+        if parsed.path == "/v1/activity":
+            db = connect()
+            try:
+                self._send(200, {"tasks": list_tasks(db), "model_calls": MODEL_CALLS["count"]})
+            finally:
+                db.close()
+            return
+        if parsed.path == "/v1/dialogue":
+            db = connect()
+            try:
+                self._send(200, {"turns": list_turns(db)})
+            finally:
+                db.close()
+            return
+        if parsed.path == "/v1/documents":
+            db = connect()
+            try:
+                self._send(200, {"documents": list_documents(db)})
+            finally:
+                db.close()
+            return
+        if parsed.path == "/v1/knowledge":
+            query = parse_qs(parsed.query).get("q", [""])[0]
+            db = connect()
+            try:
+                self._send(200, {"hits": search(db, query), "model_called": False})
+            finally:
+                db.close()
+            return
+        if parsed.path == "/v1/tasks":
+            db = connect()
+            try:
+                self._send(200, {"tasks": list_tasks(db)})
+            finally:
+                db.close()
+            return
+        self._static(parsed.path)
+
+    def do_POST(self) -> None:  # noqa: N802
+        if not self._guard():
+            return
+        parsed = urlparse(self.path)
+        try:
+            payload = self._read_json()
+        except (ValueError, UnicodeError, json.JSONDecodeError):
+            self._send(400, {"error": "Не понял запрос."})
+            return
+        if parsed.path == "/v1/settings":
+            try:
+                saved = save_settings(
+                    base_url=payload.get("base_url"),
+                    model=payload.get("model"),
+                    api_key=payload.get("api_key") if "api_key" in payload else None,
+                    clear_key=bool(payload.get("clear_key")),
+                )
+            except ValueError as exc:
+                self._send(400, {"error": str(exc)})
+                return
+            self._send(200, saved)
+            return
+        if parsed.path == "/v1/imports":
+            db = connect()
+            try:
+                if isinstance(payload.get("files"), list):
+                    result = import_files(db, payload["files"])
+                elif isinstance(payload.get("directory"), str):
+                    result = import_directory(db, payload["directory"])
+                else:
+                    self._send(400, {"error": "Нужна папка или файлы."})
+                    return
+            finally:
+                db.close()
+            self._send(200, result)
+            return
+        if parsed.path == "/v1/dialogue":
+            db = connect()
+            try:
+                result = reply(db, str(payload.get("message") or ""))
+            finally:
+                db.close()
+            self._send(200, result)
+            return
+        if parsed.path == "/v1/browser/open":
+            try:
+                result = open_course(str(payload.get("url") or ""))
+            except ValueError as exc:
+                self._send(400, {"error": str(exc)})
+                return
+            self._send(200, result)
+            return
+        if parsed.path == "/v1/browser/read":
+            found = read_open_page()
+            if found["status"] != "completed":
+                self._send(200, found)
+                return
+            db = connect()
+            try:
+                imported = import_files(db, [{"name": (found.get("title") or "страница") + ".txt", "text": found["text"]}])
+            finally:
+                db.close()
+            found["task_id"] = imported["task_id"]
+            found["summary"] = imported["summary"]
+            self._send(200, found)
+            return
+        if parsed.path == "/v1/browser/course":
+            found = read_course()
+            if found["status"] != "completed":
+                self._send(200, found)
+                return
+            db = connect()
+            try:
+                imported = import_course(db, found.get("pages") or [], note=str(found.get("note") or ""))
+            finally:
+                db.close()
+            self._send(200, {"status": imported["status"], "summary": imported["summary"], "task_id": imported["task_id"]})
+            return
+        self._send(404, {"error": "Нет такого действия."})
+
+    def _static(self, path: str) -> None:
+        root = ui_dir().resolve()
+        relative = "index.html" if path in {"", "/"} else path.lstrip("/")
+        target = (root / relative).resolve()
+        try:
+            target.relative_to(root)
+        except ValueError:
+            self._send(404, {"error": "Нет страницы."})
+            return
+        if not target.is_file():
+            self._send(404, {"error": "Нет страницы."})
+            return
+        mime = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
+        if mime.startswith("text/") or mime in {"application/javascript", "application/json"}:
+            mime += "; charset=utf-8"
+        self._send(200, body=target.read_bytes(), content_type=mime)
+
+
+def health() -> dict:
+    return {
+        "schema_version": 1,
+        "status": "ok",
+        "core": "running",
+        "version": __version__,
+        "model_calls": MODEL_CALLS["count"],
+        "uptime_s": round(time.perf_counter() - STARTED, 3),
+    }
+
+
+def serve(port: int = PORT) -> None:
+    server = LoopbackServer((HOST, port), Handler)
+    print(f"PORT={port}", flush=True)
+    server.serve_forever()

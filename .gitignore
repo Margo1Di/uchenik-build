@@ -1,0 +1,17 @@
+__pycache__/
+.venv/
+*.session
+tdata/
+.env
+*.dpapi
+docs/pre/ci-result.json
+docs/pre/lightweight-budget.json
+__pycache__/
+.venv/
+build/
+dist/
+*.spec
+src-tauri/target/
+src-tauri/binaries/*
+!src-tauri/binaries/.gitkeep
+node_modules/

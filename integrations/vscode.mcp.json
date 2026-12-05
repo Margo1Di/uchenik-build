@@ -1,0 +1,12 @@
+{
+  "servers": {
+    "uchenik": {
+      "type": "stdio",
+      "command": "python",
+      "args": ["-m", "uchenik", "mcp"],
+      "env": {
+        "PYTHONPATH": "core"
+      }
+    }
+  }
+}

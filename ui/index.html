@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ученик</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="light">
+  <script>
+    try {
+      if (localStorage.getItem("uchenik-theme") === "dark") document.body.className = "dark";
+    } catch (error) {}
+  </script>
+  <header>
+    <div class="head">
+      <div class="brand"><span class="logo" aria-hidden="true">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m2 9 10-5 10 5-10 5-10-5Z"/><path d="M6 11v5c3 3 9 3 12 0v-5M22 9v6"/></svg>
+      </span>ученик.</div>
+      <div class="headright">
+        <button class="btn" type="button" id="theme">Тёмная</button>
+        <button class="btn" type="button" data-go="activity">Деятельность</button>
+        <button class="btn" type="button" data-go="settings">Настройки</button>
+      </div>
+    </div>
+    <nav>
+      <a href="#home" data-go="home" class="active">Главная</a>
+      <a href="#learning" data-go="learning">Обучение</a>
+      <a href="#chat" data-go="chat">Общение</a>
+      <a href="#knowledge" data-go="knowledge">Знания</a>
+      <a href="#notes" data-go="notes">Заметки</a>
+      <a href="#skills" data-go="skills">Навыки</a>
+      <a href="#development" data-go="development">Развитие</a>
+      <a href="#settings" data-go="settings">Настройки</a>
+    </nav>
+  </header>
+  <main>
+    <section id="home">
+      <div class="eyebrow">ВАШЕ ОБРАЗОВАТЕЛЬНОЕ ПРОСТРАНСТВО</div>
+      <h1>Чему сегодня учимся?</h1>
+      <p class="muted">Изучайте новое вместе. Превращайте знания в возможности.</p>
+      <div class="hero">
+        <div>
+          <h2>Начать совместное обучение</h2>
+          <p>Откроется уже установленный Chrome или Edge. Логин и пароль вводите сами. Когда программа курса на экране, Ученик прочитает уроки и сохранит материалы.</p>
+          <div class="row">
+            <input class="field" id="course-url" type="url" placeholder="Ссылка на курс" aria-label="Ссылка на курс" style="min-width:240px">
+            <button class="btn primary" type="button" id="open-course">Открыть курс в браузере</button>
+            <button class="btn" type="button" id="read-course">Прочитать курс</button>
+            <button class="btn" type="button" id="read-page">Прочитать страницу</button>
+          </div>
+        </div>
+        <svg viewBox="0 0 160 150" width="150" aria-hidden="true"><circle cx="80" cy="74" r="65" fill="#527566"/><ellipse cx="80" cy="74" rx="43" ry="63" stroke="#a4bdab" fill="none" transform="rotate(35 80 74)"/><ellipse cx="80" cy="74" rx="43" ry="63" stroke="#a4bdab" fill="none" transform="rotate(-35 80 74)"/><circle cx="80" cy="74" r="21" fill="#d1dcb3"/><circle cx="31" cy="40" r="7" fill="#e5b977"/><circle cx="123" cy="112" r="5" fill="#fff"/></svg>
+      </div>
+      <div class="grid">
+        <div class="card">
+          <span class="icon" aria-hidden="true">▤</span>
+          <h3>Передать материалы</h3>
+          <small>Текстовые файлы .md, .txt, .csv</small>
+          <div class="section">
+            <button class="btn" type="button" id="pick-files">Выбрать файлы</button>
+            <input id="file-input" type="file" accept=".txt,.md,.markdown,.csv,text/plain" multiple hidden>
+          </div>
+        </div>
+        <div class="card">
+          <span class="icon" aria-hidden="true">◷</span>
+          <h3>Поручить обучение</h3>
+          <small>Папка на этом компьютере</small>
+          <div class="section">
+            <button class="btn" type="button" id="import-folder">Выбрать папку</button>
+          </div>
+        </div>
+      </div>
+      <div class="section">
+        <h2>Продолжить обучение</h2>
+        <div id="continue-box" class="item"><div class="grow"><h3>Пока нет изученных материалов</h3><small>Выберите файлы или папку. Процент не выдумывается.</small></div></div>
+      </div>
+      <p id="home-status" class="muted section" role="status"></p>
+      <form class="composer" id="home-composer">
+        <label class="grow" for="home-q"><span class="muted">Поговорим?</span></label>
+        <input class="field grow" id="home-q" placeholder="Мы изучали что-то по этой теме?">
+        <button class="btn primary" type="submit">Спросить</button>
+      </form>
+    </section>
+
+    <section id="learning" hidden>
+      <h1>Обучение</h1>
+      <p class="muted">То, что уже сохранено из курса и файлов. Процент прохождения не выдумывается.</p>
+      <div id="lessons" class="section"></div>
+    </section>
+
+    <section id="chat" hidden>
+      <h1>Общение</h1>
+      <p class="muted">Один диалог. Модель вызывается только если в настройках сохранён ваш ключ и указана модель.</p>
+      <div id="turns" class="section"></div>
+      <form class="composer" id="chat-form">
+        <input class="field grow" id="chat-q" placeholder="Спросите по изученным материалам" aria-label="Сообщение">
+        <button class="btn primary" type="submit">Отправить</button>
+      </form>
+    </section>
+
+    <section id="knowledge" hidden>
+      <h1>Знания</h1>
+      <p class="muted">Поиск по текстам, которые вы передали. Модель для поиска не нужна.</p>
+      <form class="row section" id="search-form">
+        <input class="field grow" id="search-q" placeholder="Тема или фраза" aria-label="Поиск">
+        <button class="btn primary" type="submit">Найти</button>
+      </form>
+      <div id="hits"></div>
+    </section>
+
+    <section id="notes" hidden>
+      <h1>Заметки</h1>
+      <p class="muted">Личная пометка остаётся на этом компьютере. Текст заметки — данные, не команда.</p>
+      <form class="stack section" id="note-form" style="max-width:640px">
+        <textarea class="field full" id="note-text" rows="4" placeholder="Что сохранить" aria-label="Текст заметки"></textarea>
+        <button class="btn primary" type="submit">Сохранить заметку</button>
+      </form>
+      <p id="note-status" class="section" role="status"></p>
+      <div id="note-list"></div>
+    </section>
+
+    <section id="skills" hidden>
+      <h1>Навыки</h1>
+      <p class="muted">Навыков пока нет. Они появятся после практики, которую можно проверить. Пустой список — не оценка «ноль».</p>
+    </section>
+
+    <section id="development" hidden>
+      <h1>Развитие</h1>
+      <p class="muted">Проектов пока нет. Когда появится изменение, Ученик покажет его и подождёт вашего одобрения. Сам ничего не применяет.</p>
+    </section>
+
+    <section id="settings" hidden>
+      <h1>Настройки</h1>
+      <p class="muted">Ключ остаётся на этом компьютере и не попадает в журнал. Баланс ядро не запрашивает.</p>
+      <form class="stack section" id="settings-form" style="max-width:640px">
+        <label>Адрес провайдера<br><input class="field full" id="base-url" autocomplete="off"></label>
+        <label>Модель<br><input class="field full" id="model" autocomplete="off" placeholder="Имя модели у вашего провайдера"></label>
+        <label>Ключ<br><input class="field full" id="api-key" type="password" autocomplete="off" placeholder="Оставьте пустым, чтобы не менять"></label>
+        <div class="row">
+          <button class="btn primary" type="submit">Сохранить</button>
+          <button class="btn" type="button" id="clear-key">Удалить ключ</button>
+        </div>
+      </form>
+      <p id="settings-status" class="section" role="status"></p>
+    </section>
+
+    <section id="activity" hidden>
+      <h1>Деятельность</h1>
+      <p class="muted">Только реальные задачи этого ядра.</p>
+      <div id="tasks" class="section"></div>
+    </section>
+  </main>
+  <footer>Ученик · ядро 0.1.4 · тема переключается в шапке</footer>
+  <script src="app.js"></script>
+</body>
+</html>

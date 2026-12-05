@@ -1,0 +1,319 @@
+const pages = ["home", "learning", "chat", "knowledge", "notes", "skills", "development", "settings", "activity"];
+
+function show(name) {
+  pages.forEach((page) => {
+    document.getElementById(page).hidden = page !== name;
+  });
+  document.querySelectorAll("nav a").forEach((link) => {
+    link.classList.toggle("active", link.dataset.go === name);
+  });
+  if (name === "chat") loadTurns();
+  if (name === "activity") loadTasks();
+  if (name === "settings") loadSettings();
+  if (name === "home") loadContinue();
+  if (name === "learning" || name === "notes") loadDocuments();
+}
+
+document.addEventListener("click", (event) => {
+  const node = event.target.closest("[data-go]");
+  if (!node) return;
+  event.preventDefault();
+  show(node.dataset.go);
+});
+
+function applyTheme(theme) {
+  const dark = theme === "dark";
+  document.body.classList.toggle("dark", dark);
+  document.body.classList.toggle("light", !dark);
+  document.getElementById("theme").textContent = dark ? "Светлая" : "Тёмная";
+  try { localStorage.setItem("uchenik-theme", dark ? "dark" : "light"); } catch (error) {}
+}
+
+document.getElementById("theme").onclick = () => {
+  applyTheme(document.body.classList.contains("dark") ? "light" : "dark");
+};
+applyTheme(document.body.classList.contains("dark") ? "dark" : "light");
+
+async function api(path, options) {
+  const response = await fetch(path, options);
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || "Ошибка");
+  return data;
+}
+
+function status(text) {
+  document.getElementById("home-status").textContent = text || "";
+}
+
+document.getElementById("open-course").onclick = async () => {
+  try {
+    const result = await api("/v1/browser/open", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url: document.getElementById("course-url").value }),
+    });
+    status(result.summary);
+  } catch (error) {
+    status(error.message);
+  }
+};
+document.getElementById("read-course").onclick = async () => {
+  status("Читаю открытый курс: уроки и материалы. Окно браузера не закрывайте.");
+  try {
+    const result = await api("/v1/browser/course", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+    status(result.summary || "Курс прочитан.");
+    loadContinue();
+  } catch (error) {
+    status(error.message);
+  }
+};
+document.getElementById("read-page").onclick = async () => {
+  try {
+    const result = await api("/v1/browser/read", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+    status(result.summary || "Страница прочитана.");
+    loadContinue();
+  } catch (error) {
+    status(error.message);
+  }
+};
+document.getElementById("pick-files").onclick = () => document.getElementById("file-input").click();
+
+document.getElementById("file-input").onchange = async (event) => {
+  const files = [...event.target.files];
+  const payload = [];
+  for (const file of files) {
+    payload.push({ name: file.name, text: await file.text() });
+  }
+  try {
+    const result = await api("/v1/imports", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ files: payload }),
+    });
+    status(result.summary);
+    loadContinue();
+  } catch (error) {
+    status(error.message);
+  }
+};
+
+document.getElementById("import-folder").onclick = async () => {
+  try {
+    const tauri = window.__TAURI__;
+    if (!tauri || !tauri.core || !tauri.core.invoke) {
+      status("Выбор папки открывается в окне программы Ученик, системным диалогом.");
+      return;
+    }
+    const directory = await tauri.core.invoke("pick_folder");
+    if (!directory) return;
+    const result = await api("/v1/imports", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ directory }),
+    });
+    status(result.summary);
+    loadContinue();
+  } catch (error) {
+    status(error.message);
+  }
+};
+
+async function ask(text) {
+  const result = await api("/v1/dialogue", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ message: text }),
+  });
+  show("chat");
+  await loadTurns();
+  return result;
+}
+
+document.getElementById("home-composer").onsubmit = async (event) => {
+  event.preventDefault();
+  const input = document.getElementById("home-q");
+  const text = input.value.trim();
+  if (!text) return;
+  input.value = "";
+  try {
+    await ask(text);
+  } catch (error) {
+    status(error.message);
+  }
+};
+
+document.getElementById("chat-form").onsubmit = async (event) => {
+  event.preventDefault();
+  const input = document.getElementById("chat-q");
+  const text = input.value.trim();
+  if (!text) return;
+  input.value = "";
+  try {
+    await ask(text);
+  } catch (error) {
+    const box = document.getElementById("turns");
+    box.insertAdjacentHTML("beforeend", `<p class="warn">${escapeHtml(error.message)}</p>`);
+  }
+};
+
+document.getElementById("search-form").onsubmit = async (event) => {
+  event.preventDefault();
+  const query = document.getElementById("search-q").value.trim();
+  const data = await api("/v1/knowledge?q=" + encodeURIComponent(query));
+  renderHits(data.hits);
+};
+
+async function loadTurns() {
+  const data = await api("/v1/dialogue");
+  const box = document.getElementById("turns");
+  if (!data.turns.length) {
+    box.innerHTML = `<p class="muted">История пуста. Спросите с главной или отсюда.</p>`;
+    return;
+  }
+  box.innerHTML = data.turns.map((turn) => {
+    const klass = turn.role === "user" ? "bubble" : "reply";
+    const who = turn.role === "user" ? "Вы" : "Ученик";
+    return `<div class="${klass}"><small>${who}</small><p>${escapeHtml(turn.body)}</p></div>`;
+  }).join("");
+}
+
+function renderHits(hits) {
+  const box = document.getElementById("hits");
+  if (!hits.length) {
+    box.innerHTML = `<p class="muted">Ничего не нашлось. Это честный пустой ответ, не догадка.</p>`;
+    return;
+  }
+  box.innerHTML = hits.map((hit) => `
+    <article class="item">
+      <div class="grow">
+        <h3>${escapeHtml(hit.title)}</h3>
+        <small>${escapeHtml(hit.source)}</small>
+        <p>${escapeHtml(hit.snippet)}</p>
+      </div>
+    </article>`).join("");
+}
+
+async function loadContinue() {
+  const data = await api("/v1/activity");
+  const done = data.tasks.find((task) => task.status === "completed");
+  const box = document.getElementById("continue-box");
+  if (!done) return;
+  box.innerHTML = `<div class="grow"><h3>${escapeHtml(done.summary)}</h3><small>${escapeHtml(formatWhen(done.updated_utc))}</small></div><button class="btn" type="button" id="open-knowledge">Открыть знания</button>`;
+  document.getElementById("open-knowledge").onclick = () => show("knowledge");
+}
+
+async function loadSettings() {
+  const data = await api("/v1/settings");
+  document.getElementById("base-url").value = data.base_url || "";
+  document.getElementById("model").value = data.model || "";
+  document.getElementById("api-key").value = "";
+  document.getElementById("settings-status").textContent = data.key_set
+    ? "Ключ сохранён. " + data.balance.note
+    : "Ключ ещё не задан. " + data.balance.note;
+}
+
+document.getElementById("settings-form").onsubmit = async (event) => {
+  event.preventDefault();
+  const body = {
+    base_url: document.getElementById("base-url").value,
+    model: document.getElementById("model").value,
+  };
+  const key = document.getElementById("api-key").value;
+  if (key) body.api_key = key;
+  try {
+    await api("/v1/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    await loadSettings();
+  } catch (error) {
+    document.getElementById("settings-status").textContent = error.message;
+  }
+};
+
+document.getElementById("clear-key").onclick = async () => {
+  await api("/v1/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ clear_key: true }) });
+  await loadSettings();
+};
+
+async function loadDocuments() {
+  const data = await api("/v1/documents");
+  const lessons = document.getElementById("lessons");
+  const notes = document.getElementById("note-list");
+  const all = data.documents || [];
+  const noteItems = all.filter((item) => String(item.source || "").startsWith("заметка"));
+  if (lessons) {
+    lessons.innerHTML = all.length ? all.map(documentCard).join("") : `<div class="item"><div class="grow"><h3>В базе пока пусто</h3><small>Откройте курс в браузере и нажмите «Прочитать курс».</small></div><button class="btn" type="button" data-go="home">На главную</button></div>`;
+  }
+  if (notes) {
+    notes.innerHTML = noteItems.length ? noteItems.map(documentCard).join("") : `<p class="muted">Заметок ещё нет.</p>`;
+  }
+}
+
+function documentCard(item) {
+  return `<article class="item"><div class="grow"><h3>${escapeHtml(item.title)}</h3><small>${escapeHtml(item.source)} · ${escapeHtml(formatWhen(item.created_utc))}</small></div></article>`;
+}
+
+document.getElementById("note-form").onsubmit = async (event) => {
+  event.preventDefault();
+  const text = document.getElementById("note-text").value.trim();
+  const box = document.getElementById("note-status");
+  if (!text) {
+    box.textContent = "Напишите текст заметки.";
+    return;
+  }
+  try {
+    const result = await api("/v1/imports", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ files: [{ name: "заметка.txt", text }] }),
+    });
+    box.textContent = result.saved ? "Заметка сохранена." : "Такая заметка уже есть.";
+    if (result.saved) document.getElementById("note-text").value = "";
+    loadDocuments();
+  } catch (error) {
+    box.textContent = error.message;
+  }
+};
+
+async function loadTasks() {
+  const data = await api("/v1/activity");
+  const box = document.getElementById("tasks");
+  if (!data.tasks.length) {
+    box.innerHTML = `<p class="muted">Задач ещё не было.</p>`;
+    return;
+  }
+  box.innerHTML = data.tasks.map((task) => `
+    <article class="item">
+      <div class="grow">
+        <h3>${escapeHtml(task.summary)}</h3>
+        <small>${escapeHtml(formatStatus(task.status))} · ${escapeHtml(formatWhen(task.updated_utc))}</small>
+        <p>${escapeHtml(task.detail || "")}</p>
+      </div>
+    </article>`).join("");
+}
+
+const MONTHS = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
+const STATUS = { completed: "готово", failed: "не вышло", running: "идёт", queued: "в очереди" };
+
+function formatWhen(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  const hours = String(date.getHours()).padStart(2, "0");
+  const minutes = String(date.getMinutes()).padStart(2, "0");
+  return `${date.getDate()} ${MONTHS[date.getMonth()]}, ${hours}:${minutes}`;
+}
+
+function formatStatus(value) {
+  return STATUS[value] || value;
+}
+
+function escapeHtml(value) {
+  return String(value || "").replace(/[&<>"']/g, (char) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  }[char]));
+}
+
+const params = new URLSearchParams(location.search);
+const asked = params.get("theme");
+if (asked === "dark" || asked === "light") applyTheme(asked);
+const initial = params.get("page");
+show(pages.includes(initial) ? initial : "home");
+loadContinue().catch((error) => status(error.message));

@@ -1,0 +1,73 @@
+from __future__ import annotations
+
+import json
+import os
+import sys
+import time
+
+
+def _rss_mib() -> float | None:
+    try:
+        if sys.platform == "win32":
+            import subprocess
+
+            output = subprocess.check_output(
+                ["powershell", "-NoProfile", "-Command", f"(Get-Process -Id {os.getpid()}).WorkingSet64"],
+                text=True,
+                timeout=15,
+            )
+            return int(output.strip()) / (1024 * 1024)
+        if sys.platform == "darwin":
+            import subprocess
+
+            output = subprocess.check_output(["ps", "-o", "rss=", "-p", str(os.getpid())], text=True, timeout=10)
+            return int(output.strip()) / 1024
+        for line in open("/proc/self/status", encoding="utf-8"):
+            if line.startswith("VmRSS:"):
+                return int(line.split()[1]) / 1024
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    return None
+
+
+def measure() -> int:
+    started = time.perf_counter()
+    from uchenik.store import connect
+
+    db = connect()
+    db.execute("select 1").fetchone()
+    db.close()
+    time.sleep(0.2)
+    elapsed = time.perf_counter() - started
+    rss = _rss_mib()
+    report = {
+        "cold_start_seconds": round(elapsed, 3),
+        "idle_rss_mib": None if rss is None else round(rss, 2),
+        "goal_cold_start_seconds": 4,
+        "goal_idle_rss_mib": 150,
+        "product": True,
+        "paid_calls": 0,
+    }
+    report["ok"] = elapsed <= 4 and (rss is None or rss <= 150)
+    print(json.dumps(report, ensure_ascii=False))
+    return 0 if report["ok"] else 1
+
+
+def main() -> None:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+    args = sys.argv[1:]
+    if args == ["mcp"]:
+        from uchenik.mcp_server import main as mcp_main
+
+        mcp_main()
+        return
+    if args == ["--measure"]:
+        raise SystemExit(measure())
+    from uchenik.server import serve
+
+    serve()
+
+
+if __name__ == "__main__":
+    main()
