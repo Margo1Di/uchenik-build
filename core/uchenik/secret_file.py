@@ -196,6 +196,22 @@ def _dpapi_decrypt(data: bytes) -> bytes:
 
 
 def _dpapi(data: bytes, *, protect: bool) -> bytes:
+    try:
+        import win32crypt
+    except ImportError:
+        win32crypt = None
+    if win32crypt is not None:
+        if protect:
+            blob = win32crypt.CryptProtectData(data, None, None, None, None, 0x01)
+            if not blob:
+                raise OSError("DPAPI")
+            return bytes(blob)
+        _description, plain = win32crypt.CryptUnprotectData(data, None, None, None, 0x01)
+        return bytes(plain)
+    return _dpapi_ctypes(data, protect=protect)
+
+
+def _dpapi_ctypes(data: bytes, *, protect: bool) -> bytes:
     import ctypes
     from ctypes import wintypes
 
