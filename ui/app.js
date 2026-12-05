@@ -518,7 +518,8 @@ function paintVoice(data) {
   const settings = document.getElementById("voice-settings-note");
   if (settings) {
     const ready = data.model_ready ? "Распознавание уже на этом компьютере." : "Распознавание ещё не скачано. В первый раз понадобится интернет, около 23 МБ.";
-    settings.textContent = [data.note, ready].filter(Boolean).join(" ");
+    const progress = data.download && data.download.message ? data.download.message : "";
+    settings.textContent = [data.note, progress, ready].filter(Boolean).join(" ");
   }
 }
 
@@ -710,6 +711,11 @@ async function endMic() {
   const samples = floatTo16k(rec.chunks, rec.rate);
   try { await rec.ctx.close(); } catch (error) {}
   voiceNote("Распознаю речь на этом компьютере.");
+  const progressTimer = setInterval(() => {
+    api("/v1/voice").then((data) => {
+      if (data.download && data.download.message) voiceNote(data.download.message);
+    }).catch(() => {});
+  }, 700);
   try {
     const result = await api("/v1/voice/utterance", {
       method: "POST",
@@ -732,6 +738,8 @@ async function endMic() {
   } catch (error) {
     voiceNote(error.message);
     await loadVoice();
+  } finally {
+    clearInterval(progressTimer);
   }
 }
 

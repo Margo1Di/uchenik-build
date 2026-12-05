@@ -477,6 +477,42 @@ class VoiceTests(unittest.TestCase):
             server.shutdown()
             server.server_close()
 
+    def test_download_reports_progress_and_falls_back(self):
+        from uchenik.voice.model import ARCHIVE_BYTES, download_state, ensure_model, progress_text
+
+        self.assertEqual(progress_text(8 * 1024 * 1024, ARCHIVE_BYTES), "Скачано 8 из 23 МБ")
+        payload = tiny_archive({name: b"ok" for name in MODEL_FILES})
+        with self.assertRaises(VoiceError) as bad:
+            ensure_model(fetch=lambda _url: payload, digest="0" * 64)
+        self.assertIn("Контрольная сумма", str(bad.exception))
+        self.assertNotIn("http", str(bad.exception))
+        digest = hashlib.sha256(payload).hexdigest()
+        offline = VoiceError("Нет интернета. Распознавание не скачалось. Писать текстом можно сразу.")
+
+        def fail_offline():
+            raise offline
+
+        def good_archive():
+            return "archive", payload
+
+        folder = ensure_model(sources=[fail_offline, good_archive], digest=digest)
+        self.assertTrue((folder / "tokens.txt").is_file())
+        self.assertTrue((folder / "NOTICE.txt").is_file())
+        self.assertEqual(download_state()["phase"], "ready")
+        self.assertNotIn("http", json.dumps(download_state(), ensure_ascii=False))
+        with self.assertRaises(VoiceError) as caught:
+            ensure_model(sources=[fail_offline, fail_offline], digest="ab" * 32)
+        self.assertIn("Нет интернета", str(caught.exception))
+        self.assertNotIn("/", str(caught.exception))
+
+        def site_down():
+            raise VoiceError("Сайт с распознаванием не открывается. Писать текстом можно сразу.")
+
+        with self.assertRaises(VoiceError) as blocked:
+            ensure_model(sources=[site_down], digest=digest)
+        self.assertIn("запасн", str(blocked.exception))
+        self.assertNotIn("http", str(blocked.exception))
+
     def test_voice_names_and_initiative_gap(self):
         self.assertEqual(russian_voice(["Alex en_US", "Milena ru_RU"]), "Milena ru_RU")
         self.assertIsNone(russian_voice(["Samantha"]))

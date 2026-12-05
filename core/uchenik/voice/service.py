@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from uchenik.dialogue import reply
 from uchenik.voice.audio import VoiceError, decode_audio, write_wav
 from uchenik.voice.engine import transcribe_wav_file
-from uchenik.voice.model import MODEL_HINT, model_ready
+from uchenik.voice.model import MODEL_HINT, download_state, model_ready
 from uchenik.voice.save import correct, last_answer, latest_pending, save_this, search_saved
 from uchenik.voice.session import (
     begin_listen_gate,
@@ -51,6 +51,7 @@ def voice_status() -> dict:
     found = status()
     found["model_ready"] = model_ready()
     found["model_hint"] = "" if found["model_ready"] else MODEL_HINT
+    found["download"] = download_state()
     return found
 
 

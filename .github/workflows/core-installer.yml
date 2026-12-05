@@ -95,6 +95,16 @@ jobs:
             core/launch.py
           mkdir -p src-tauri/binaries
           cp dist/uchenik-core.exe src-tauri/binaries/uchenik-core-x86_64-pc-windows-msvc.exe
+          export UCHENIK_HOME="${RUNNER_TEMP}/uchenik-voice"
+          if ! ./dist/uchenik-core.exe voice-fetch; then
+            echo "Не удалось скачать распознавание в собранном ядре"
+            cat "$UCHENIK_HOME/models/download.json" || true
+            exit 1
+          fi
+          wav="$UCHENIK_HOME/models/sherpa-onnx-streaming-zipformer-small-ru-vosk-int8-2025-08-16/test_wavs/0.wav"
+          test -f "$wav"
+          ./dist/uchenik-core.exe voice-transcribe "$wav" "${RUNNER_TEMP}/heard.json"
+          python -c 'import json,sys; found=json.load(open(sys.argv[1],encoding="utf-8")); assert found.get("ok") and "люблю" in found.get("text",""), found' "${RUNNER_TEMP}/heard.json"
           npm install --cache ~/.npm
           npx tauri icon src-tauri/icons/icon.png -o src-tauri/icons
           npx tauri build --bundles nsis

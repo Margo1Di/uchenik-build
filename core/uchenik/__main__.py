@@ -64,6 +64,16 @@ def main() -> None:
         return
     if args == ["--measure"]:
         raise SystemExit(measure())
+    if args == ["voice-fetch"]:
+        from uchenik.voice.audio import VoiceError
+        from uchenik.voice.model import ensure_model
+
+        try:
+            ensure_model()
+        except VoiceError as exc:
+            print(str(exc), file=sys.stderr)
+            raise SystemExit(1) from exc
+        raise SystemExit(0)
     if len(args) == 3 and args[0] == "voice-transcribe":
         from uchenik.voice.worker import transcribe_cli
 

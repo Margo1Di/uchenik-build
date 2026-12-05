@@ -119,6 +119,20 @@ fn main() {
     #[cfg(target_os = "macos")]
     prefer_russian_menus();
     tauri::Builder::default()
+        .on_permission_request(|webview, kind| {
+            // Windows (WebView2) и Mac спрашивают разрешение у окна.
+            // Микрофон разрешаем только своей странице на этом компьютере.
+            use tauri::webview::{PermissionKind, PermissionResponse};
+            if kind != PermissionKind::Microphone {
+                return PermissionResponse::Default;
+            }
+            match webview.url() {
+                Ok(url) if matches!(url.host_str(), Some("127.0.0.1") | Some("localhost")) => {
+                    PermissionResponse::Allow
+                }
+                _ => PermissionResponse::Deny,
+            }
+        })
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![pick_folder])
