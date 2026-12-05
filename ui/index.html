@@ -196,7 +196,54 @@
 
     <section id="telegram" hidden>
       <h1>Telegram</h1>
-      <p class="muted">Скоро. Здесь ты подключишь свой канал.</p>
+      <p class="muted">Писать Ученику и читать учебные каналы — разные вещи. Бот сам каналы не видит. В этом окне доступно то же, что и в боте.</p>
+      <article class="item">
+        <div class="grow">
+          <h3>Бот</h3>
+          <p id="telegram-bot-line">Не подключён.</p>
+        </div>
+        <button class="btn" type="button" data-go="settings">Подключить или отключить</button>
+      </article>
+      <h2 class="section">Сказать то же, что боту</h2>
+      <form class="row" id="phrase-form">
+        <input class="field grow" id="tg-phrase" placeholder="Изучи новые материалы в папке Обучение" aria-label="Команда">
+        <button class="btn primary" type="submit">Выполнить</button>
+      </form>
+      <p id="phrase-status" role="status"></p>
+      <h2 class="section">Учебные каналы</h2>
+      <p class="muted">Ученик только читает то, что ты сам выбрал, и ничего туда не пишет. Личные переписки и боты не берутся. Живой вход ещё не запускается.</p>
+      <form class="stack section" id="telegram-form" style="max-width:640px">
+        <label class="check"><input id="tg-consent" type="checkbox"> Это мой Telegram. Можно сохранить отдельный вход на этом компьютере</label>
+        <label>Номер приложения<br><input class="field full" id="tg-id" inputmode="numeric" autocomplete="off"></label>
+        <label>Ключ приложения<br><input class="field full" id="tg-hash" type="password" autocomplete="off"></label>
+        <div class="row">
+          <button class="btn primary" type="submit">Сохранить данные</button>
+          <button class="btn" type="button" id="tg-clear">Отключить каналы</button>
+        </div>
+      </form>
+      <form class="stack section" id="telegram-plan" style="max-width:640px">
+        <label>Номер учебного канала<br><input class="field full" id="tg-channel-id" inputmode="numeric" autocomplete="off"></label>
+        <label>Название канала<br><input class="field full" id="tg-channel-title" autocomplete="off"></label>
+        <label>Номер папки, если выбираешь папкой<br><input class="field full" id="tg-folder-id" inputmode="numeric" autocomplete="off"></label>
+        <label>Название папки<br><input class="field full" id="tg-folder-title" autocomplete="off"></label>
+        <label>Номера каналов в папке через запятую<br><input class="field full" id="tg-folder-channels" autocomplete="off"></label>
+        <label>Как читать<br>
+          <select class="field full" id="tg-mode">
+            <option value="once">Один раз, с начала</option>
+            <option value="regular">Только новые</option>
+          </select>
+        </label>
+        <label class="check"><input id="tg-retain" type="checkbox" checked> Можно хранить прочитанное на этом компьютере</label>
+        <label class="check"><input id="tg-model" type="checkbox"> Можно передавать эти тексты модели. Одно только чтение этого не разрешает</label>
+        <p class="muted">Учебная группа — отдельно. Личный чат сюда не подходит.</p>
+        <label>Номер учебной группы<br><input class="field full" id="tg-group-id" inputmode="numeric" autocomplete="off"></label>
+        <label>Название группы<br><input class="field full" id="tg-group-title" autocomplete="off"></label>
+        <label class="check"><input id="tg-group-people" type="checkbox"> Участники согласны</label>
+        <label class="check"><input id="tg-group-rights" type="checkbox"> На материалы группы есть право</label>
+        <button class="btn" type="submit">Запомнить выбор</button>
+      </form>
+      <div id="tg-plan"></div>
+      <p id="telegram-status" class="section" role="status"></p>
     </section>
 
     <section id="settings" hidden>
@@ -235,6 +282,34 @@
           <button class="btn" type="button" id="voice-tts">Отвечать голосом</button>
         </div>
         <p id="voice-settings-note" class="muted section" role="status"></p>
+      </div>
+      <div class="section" id="settings-telegram">
+        <h2>Telegram</h2>
+        <p class="muted">Так ты пишешь Ученику из Telegram. Спросить, сохранить и напомнить о практике можно и в этом окне. Компьютер должен быть включён.</p>
+        <ol class="steps-list">
+          <li>В Telegram открой BotFather и отправь /newbot.</li>
+          <li>Ответь на вопросы: как назвать бота и какой у него адрес.</li>
+          <li>BotFather пришлёт токен. Скопируй его. В чат с Учеником токен не отправляй.</li>
+          <li>Вставь токен ниже и нажми «Подключить». Здесь появится код.</li>
+          <li>Открой своего бота и отправь ему этот код. Отвечать он будет только тебе.</li>
+        </ol>
+        <form id="bot-form" class="stack section">
+          <label>Токен<br><input class="field full" id="tg-token" type="password" autocomplete="off" placeholder="Скрыт, как пароль"></label>
+          <div class="row">
+            <button class="btn primary" type="submit">Подключить</button>
+            <button class="btn" type="button" id="tg-disconnect">Отключить</button>
+          </div>
+        </form>
+        <p id="settings-telegram-status" role="status"></p>
+        <p id="settings-code" role="status"></p>
+        <p class="muted">Токен остаётся на этом компьютере, в защищённом хранилище твоей учётной записи.</p>
+        <h3 class="section">Напоминание о практике</h3>
+        <form id="remind-form" class="stack">
+          <label>О чём напомнить<br><input class="field full" id="tg-remind-text" placeholder="Практика"></label>
+          <label>Когда, можно не заполнять<br><input class="field full" id="tg-remind-due" type="datetime-local"></label>
+          <button class="btn" type="submit">Поставить напоминание</button>
+        </form>
+        <div id="tg-reminders"></div>
       </div>
     </section>
 

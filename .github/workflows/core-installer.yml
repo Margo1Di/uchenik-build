@@ -87,6 +87,8 @@ jobs:
             --hidden-import mcp.server.fastmcp \
             --hidden-import mcp.server.stdio \
             --hidden-import numpy \
+            --hidden-import keyring \
+            --collect-submodules keyring \
             --hidden-import sherpa_onnx \
             --collect-all sherpa_onnx \
             --collect-all av \
@@ -200,6 +202,8 @@ jobs:
             --hidden-import mcp.server.fastmcp \
             --hidden-import mcp.server.stdio \
             --hidden-import numpy \
+            --hidden-import keyring \
+            --collect-submodules keyring \
             --hidden-import sherpa_onnx \
             --collect-all sherpa_onnx \
             --collect-all av \

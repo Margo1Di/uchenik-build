@@ -16,6 +16,7 @@
 | Маленькая русская модель | https://github.com/alphacep/vosk-api и выпуск sherpa-onnx `asr-models` | Apache-2.0 | Файл речи, не входит в установщик |
 | Чтение звука | https://github.com/PyAV-Org/PyAV | BSD | Разбор записи с микрофона |
 | Числа для звука | https://github.com/numpy/numpy | BSD-3-Clause | Тот же звук |
+| Секрет Telegram на компьютере | https://github.com/jaraco/keyring | MIT | Токен бота не лежит в обычном файле |
 | Упаковка ядра | https://github.com/pyinstaller/pyinstaller | GPL с исключением загрузчика | Только сборка файла, не плата |
 | Кэш Rust в сборке | https://github.com/Swatinem/rust-cache | MIT | Только сборка |
 

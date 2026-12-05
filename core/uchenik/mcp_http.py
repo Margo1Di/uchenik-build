@@ -11,6 +11,7 @@ from uchenik.kb.proposals import list_proposals, read_proposal
 from uchenik.learn import import_directory
 from uchenik.settings import load_public
 from uchenik.store import connect, list_tasks, search
+from uchenik.telegram_bot import handle_phrase
 
 
 def handle(message: dict) -> dict:
@@ -32,6 +33,7 @@ def handle(message: dict) -> dict:
                     {"name": "uchenik_list_proposals", "description": "Список проектов без права одобрять.", "inputSchema": {"type": "object", "properties": {}}},
                     {"name": "uchenik_get_proposal", "description": "Один проект без права одобрять.", "inputSchema": {"type": "object", "properties": {"proposal_id": {"type": "string"}}, "required": ["proposal_id"]}},
                     {"name": "uchenik_submit_task", "description": "Принять папку текстов. Возвращает номер задачи.", "inputSchema": {"type": "object", "properties": {"directory": {"type": "string"}}, "required": ["directory"]}},
+                    {"name": "uchenik_telegram", "description": "Та же команда, что в окне и в Telegram: изучить выбранный канал, сохранить текст, напомнить о практике. Модель не вызывается.", "inputSchema": {"type": "object", "properties": {"phrase": {"type": "string"}}, "required": ["phrase"]}},
                 ]
             },
         )
@@ -110,6 +112,13 @@ def _call(name: str, arguments: dict) -> dict:
         finally:
             db.close()
         return {"task_id": result["task_id"], "status": result["status"], "summary": result["summary"]}
+    if name == "uchenik_telegram":
+        db = connect()
+        try:
+            result = handle_phrase(db, str(arguments.get("phrase") or ""), origin="окно", allow_model=False)
+        finally:
+            db.close()
+        return {"task_id": result.get("task_id"), "summary": " ".join(result.get("replies") or []), "model_called": False}
     raise ValueError("tool")
 
 

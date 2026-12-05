@@ -14,7 +14,7 @@ def openai_complete(base_url: str, api_key: str, model: str, messages: list[dict
     return (response.choices[0].message.content or "").strip()
 
 
-def reply(db, message: str, complete=None) -> dict:
+def reply(db, message: str, complete=None, *, use_model: bool = True) -> dict:
     text = (message or "").strip()
     if not text:
         return {"status": "failed", "model_called": False, "answer": "Напиши вопрос.", "hits": [], "error": None}
@@ -22,8 +22,10 @@ def reply(db, message: str, complete=None) -> dict:
     public = load_public()
     key = read_key()
     add_turn(db, "user", text, False)
-    context = "\n".join(f"{hit['title']} ({hit['source']}): {hit['snippet']}" for hit in hits) or "В базе пока нет фрагментов."
-    if not key or not public["model"]:
+    visible = [hit for hit in hits if _model_may_see(hit)]
+    hidden = len(visible) != len(hits)
+    context = "\n".join(f"{hit['title']} ({hit['source']}): {hit['snippet']}" for hit in visible) or "В базе пока нет фрагментов."
+    if not use_model or not key or not public["model"]:
         answer = _without_model(hits)
         add_turn(db, "uchenik", answer, False)
         db.commit()
@@ -48,9 +50,20 @@ def reply(db, message: str, complete=None) -> dict:
         add_turn(db, "uchenik", answer, False)
         db.commit()
         return {"status": "failed", "model_called": False, "answer": answer, "hits": hits, "error": type(exc).__name__}
+    if hidden:
+        answer += "\n\nЧасть материалов из Telegram модели не передавалась: на это нет отдельного разрешения."
     add_turn(db, "uchenik", answer, True)
     db.commit()
     return {"status": "completed", "model_called": True, "answer": answer, "hits": hits, "error": None}
+
+
+def _model_may_see(hit: dict) -> bool:
+    source = str(hit.get("source") or "")
+    if not (source.startswith("telegram:канал:") or source.startswith("telegram:группа:")):
+        return True
+    from uchenik.telegram_read import model_may_quote
+
+    return model_may_quote(source)
 
 
 def _without_model(hits: list[dict]) -> str:

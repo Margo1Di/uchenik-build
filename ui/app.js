@@ -9,9 +9,12 @@ function show(name) {
   });
   if (name === "chat") loadTurns();
   if (name === "activity") loadTasks();
-  if (name === "settings") loadSettings();
+  if (name === "settings") {
+    loadSettings();
+    loadTelegram();
+  }
   if (name === "connect") loadConnect();
-  if (name === "telegram") return;
+  if (name === "telegram") loadTelegram();
   if (name === "home") loadContinue();
   if (name === "learning" || name === "notes") loadDocuments();
   if (name === "learning") loadCapture();
@@ -400,8 +403,43 @@ document.getElementById("capture-once").onclick = () => capture({});
 document.getElementById("capture-start").onclick = () => capture({ start: true });
 document.getElementById("capture-stop").onclick = () => capture({ stop: true });
 
-const telegramForm = document.getElementById("telegram-form");
-if (telegramForm) telegramForm.onsubmit = async (event) => {
+let telegramPlanVersion = 0;
+
+function renderTelegram(data) {
+  const bot = data.bot || {};
+  telegramPlanVersion = data.plan && data.plan.version ? data.plan.version : 0;
+  const line = document.getElementById("telegram-bot-line");
+  const settingsLine = document.getElementById("settings-telegram-status");
+  const codeLine = document.getElementById("settings-code");
+  const botText = bot.note || "Не подключён.";
+  if (line) line.textContent = botText;
+  if (settingsLine) settingsLine.textContent = botText;
+  if (codeLine) codeLine.textContent = bot.pairing_code ? "Код для своего бота: " + bot.pairing_code : "";
+  const source = document.getElementById("telegram-status");
+  if (source) source.textContent = data.note || "";
+  const plan = document.getElementById("tg-plan");
+  if (plan) {
+    const chosen = (data.plan && data.plan.sources) || [];
+    const pending = (data.plan && data.plan.pending) || [];
+    const rows = chosen.map((item) => `<article class="item"><div class="grow"><h3>${escapeHtml(item.title)}</h3><small>${escapeHtml(item.kind === "group" ? "учебная группа" : "канал")}</small></div></article>`);
+    if (pending.length) rows.push(`<p class="muted">В папке есть новые каналы. Они не читаются, пока ты их не подтвердишь.</p>`);
+    plan.innerHTML = rows.join("");
+  }
+  const reminders = document.getElementById("tg-reminders");
+  if (reminders) {
+    const items = data.reminders || [];
+    reminders.innerHTML = items.length
+      ? items.map((item) => `<article class="item"><div class="grow"><h3>${escapeHtml(item.text || "Практика")}</h3><small>${item.sent ? "отправлено" : "ждёт"} · ${escapeHtml(formatWhen(item.due_utc))}</small></div></article>`).join("")
+      : "";
+  }
+}
+
+async function loadTelegram() {
+  const data = await api("/v1/telegram");
+  renderTelegram(data);
+}
+
+document.getElementById("telegram-form").onsubmit = async (event) => {
   event.preventDefault();
   const box = document.getElementById("telegram-status");
   try {
@@ -411,10 +449,11 @@ if (telegramForm) telegramForm.onsubmit = async (event) => {
       body: JSON.stringify({
         api_id: document.getElementById("tg-id").value,
         api_hash: document.getElementById("tg-hash").value,
+        consent: document.getElementById("tg-consent").checked,
       }),
     });
     document.getElementById("tg-hash").value = "";
-    box.textContent = result.note;
+    renderTelegram(result);
   } catch (error) {
     box.textContent = error.message;
   }
@@ -425,11 +464,149 @@ if (telegramClear) telegramClear.onclick = async () => {
   const result = await api("/v1/telegram", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ clear: true }),
+    body: JSON.stringify({ revoke: true }),
   });
   document.getElementById("tg-id").value = "";
   document.getElementById("tg-hash").value = "";
-  document.getElementById("telegram-status").textContent = result.note;
+  document.getElementById("tg-consent").checked = false;
+  renderTelegram(result);
+};
+
+document.getElementById("telegram-plan").onsubmit = async (event) => {
+  event.preventDefault();
+  const box = document.getElementById("telegram-status");
+  const peers = [];
+  const channelId = document.getElementById("tg-channel-id").value.trim();
+  if (channelId) {
+    peers.push({
+      id: channelId,
+      kind: "channel",
+      broadcast: true,
+      title: document.getElementById("tg-channel-title").value.trim() || "Канал",
+    });
+  }
+  const folders = [];
+  const folderId = document.getElementById("tg-folder-id").value.trim();
+  if (folderId) {
+    const include = document.getElementById("tg-folder-channels").value.split(",").map((item) => item.trim()).filter(Boolean).map((id) => ({
+      id,
+      kind: "channel",
+      broadcast: true,
+      title: document.getElementById("tg-channel-title").value.trim() || "Канал",
+    }));
+    folders.push({
+      id: Number(folderId),
+      title: document.getElementById("tg-folder-title").value.trim() || "Папка",
+      automatic: false,
+      include,
+      pinned: [],
+      exclude: [],
+    });
+  }
+  const groups = [];
+  const groupId = document.getElementById("tg-group-id").value.trim();
+  if (groupId) {
+    groups.push({
+      id: groupId,
+      title: document.getElementById("tg-group-title").value.trim() || "Учебная группа",
+      qualified: true,
+      participants_ok: document.getElementById("tg-group-people").checked,
+      content_ok: document.getElementById("tg-group-rights").checked,
+    });
+  }
+  try {
+    const result = await api("/v1/telegram", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        selection: {
+          consent_read: true,
+          mode: document.getElementById("tg-mode").value,
+          expected_version: telegramPlanVersion,
+          rights: {
+            read: true,
+            retain: document.getElementById("tg-retain").checked,
+            infer: document.getElementById("tg-model").checked,
+            external_model: document.getElementById("tg-model").checked,
+          },
+          peers,
+          folders,
+          qualified_groups: groups,
+        },
+      }),
+    });
+    renderTelegram(result);
+  } catch (error) {
+    box.textContent = error.message;
+  }
+};
+
+document.getElementById("phrase-form").onsubmit = async (event) => {
+  event.preventDefault();
+  const box = document.getElementById("phrase-status");
+  try {
+    const result = await api("/v1/telegram", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ phrase: document.getElementById("tg-phrase").value }),
+    });
+    box.textContent = (result.replies || []).join(" ");
+    if (result.telegram) renderTelegram(result.telegram);
+  } catch (error) {
+    box.textContent = error.message;
+  }
+};
+
+document.getElementById("bot-form").onsubmit = async (event) => {
+  event.preventDefault();
+  const box = document.getElementById("settings-telegram-status");
+  const token = document.getElementById("tg-token").value;
+  document.getElementById("tg-token").value = "";
+  try {
+    const result = await api("/v1/telegram", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ bot_token: token }),
+    });
+    renderTelegram(result);
+  } catch (error) {
+    box.textContent = error.message;
+  }
+};
+
+document.getElementById("tg-disconnect").onclick = async () => {
+  const result = await api("/v1/telegram", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ bot_clear: true }),
+  });
+  renderTelegram(result);
+};
+
+document.getElementById("remind-form").onsubmit = async (event) => {
+  event.preventDefault();
+  const box = document.getElementById("settings-telegram-status");
+  const raw = document.getElementById("tg-remind-due").value;
+  const body = { text: document.getElementById("tg-remind-text").value };
+  if (raw) {
+    const when = new Date(raw);
+    if (Number.isNaN(when.getTime())) {
+      box.textContent = "Дата напоминания записана неверно.";
+      return;
+    }
+    body.due_utc = when.toISOString();
+  }
+  try {
+    const result = await api("/v1/telegram", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ reminder: body }),
+    });
+    renderTelegram(result);
+    box.textContent = "Напоминание поставлено. Если бот подключён, оно придёт и в Telegram.";
+  } catch (error) {
+    box.textContent = error.message;
+  }
 };
 
 async function loadDocuments() {
