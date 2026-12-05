@@ -27,7 +27,7 @@ def status() -> dict:
         "running": running,
         "saved": len(list((data_dir() / "captures").glob("urok-*.png"))) if (data_dir() / "captures").is_dir() else 0,
         "limit": MAX_FRAMES,
-        "note": "Сверните окно Ученика. Сохраняется картинка, текст с экрана не распознаётся.",
+        "note": "",
     }
 
 

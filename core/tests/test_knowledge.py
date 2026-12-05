@@ -435,8 +435,8 @@ class KnowledgeTests(unittest.TestCase):
         for word in ("управляющ", "Claude", "Copilot", "Cline"):
             self.assertNotIn(word, text)
         self.assertIn("Моя энциклопедия", text)
-        self.assertIn("Освоенные компетенции", text)
-        self.assertIn("Развитие среды", text)
+        self.assertIn("Навыки", text)
+        self.assertIn("Развитие", text)
 
 
 class KnowledgeHttpTests(unittest.TestCase):

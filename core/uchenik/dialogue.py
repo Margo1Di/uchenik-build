@@ -17,7 +17,7 @@ def openai_complete(base_url: str, api_key: str, model: str, messages: list[dict
 def reply(db, message: str, complete=None) -> dict:
     text = (message or "").strip()
     if not text:
-        return {"status": "failed", "model_called": False, "answer": "Напишите вопрос.", "hits": [], "error": None}
+        return {"status": "failed", "model_called": False, "answer": "Напиши вопрос.", "hits": [], "error": None}
     hits = search(db, text)
     public = load_public()
     key = read_key()
@@ -44,7 +44,7 @@ def reply(db, message: str, complete=None) -> dict:
         answer = caller(public["base_url"], key, public["model"], messages)
         MODEL_CALLS["count"] += 1
     except Exception as exc:  # noqa: BLE001 — текст исключения может содержать ключ
-        answer = f"Провайдер не ответил ({type(exc).__name__}). Ключ не записан в журнал. Фрагменты ниже остаются доступны."
+        answer = "Не получилось спросить. Ключ остался у тебя на компьютере."
         add_turn(db, "uchenik", answer, False)
         db.commit()
         return {"status": "failed", "model_called": False, "answer": answer, "hits": hits, "error": type(exc).__name__}
@@ -55,8 +55,8 @@ def reply(db, message: str, complete=None) -> dict:
 
 def _without_model(hits: list[dict]) -> str:
     if not hits:
-        return "Модель не вызывалась: нет ключа или не указана модель. В изученных материалах по этому запросу ничего не нашлось."
-    lines = ["Модель не вызывалась. Вот что уже есть в материалах:"]
+        return "Ключа ещё нет. По этому вопросу в материалах ничего нет."
+    lines = ["Вот что есть в твоих материалах:"]
     for hit in hits:
         lines.append(f"— {hit['title']} · {hit['source']}: {hit['snippet']}")
     return "\n".join(lines)

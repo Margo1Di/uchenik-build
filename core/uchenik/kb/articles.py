@@ -246,7 +246,9 @@ def _delete(db, public_id: str, payload: dict, key: str) -> dict:
 
 def search_view(db, query: str, kind: str = "", origin: str = "", limit: int = 20, cursor: str | None = None) -> dict:
     found = list_articles(db, query, kind, origin, limit, cursor)
-    hits = search(db, query)
+    from uchenik.voice.save import search_saved
+
+    hits = search_saved(db, query) + search(db, query)
     return ok_body(
         "Нашла в материалах." if found["articles"] or hits else "Ничего не нашлось.",
         found,

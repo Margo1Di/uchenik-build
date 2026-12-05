@@ -97,13 +97,32 @@ fn wait_for_core() -> bool {
     false
 }
 
+fn fit_work_area(app: &tauri::App) {
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    let Ok(Some(monitor)) = window.current_monitor() else {
+        return;
+    };
+    let area = monitor.work_area();
+    let scale = monitor.scale_factor();
+    if scale <= 0.0 {
+        return;
+    }
+    let max_width = area.size.width as f64 / scale;
+    let max_height = area.size.height as f64 / scale;
+    let width = 1200_f64.min((max_width - 24.0).max(640.0));
+    let height = 800_f64.min((max_height - 24.0).max(480.0));
+    let _ = window.set_size(tauri::Size::Logical(tauri::LogicalSize { width, height }));
+}
+
 fn open_start_page(app: &tauri::App) {
     let Ok(page) = std::env::var("UCHENIK_START_PAGE") else {
         return;
     };
     if !matches!(
         page.as_str(),
-        "home" | "connect" | "learning" | "notes" | "settings" | "activity" | "chat" | "knowledge" | "skills" | "development"
+        "home" | "connect" | "learning" | "notes" | "settings" | "activity" | "chat" | "knowledge" | "skills" | "development" | "telegram"
     ) {
         return;
     }
@@ -119,6 +138,20 @@ fn main() {
     #[cfg(target_os = "macos")]
     prefer_russian_menus();
     tauri::Builder::default()
+        .on_permission_request(|webview, kind| {
+            // Windows (WebView2) и Mac спрашивают разрешение у окна.
+            // Микрофон разрешаем только своей странице на этом компьютере.
+            use tauri::webview::{PermissionKind, PermissionResponse};
+            if kind != PermissionKind::Microphone {
+                return PermissionResponse::Default;
+            }
+            match webview.url() {
+                Ok(url) if matches!(url.host_str(), Some("127.0.0.1") | Some("localhost")) => {
+                    PermissionResponse::Allow
+                }
+                _ => PermissionResponse::Deny,
+            }
+        })
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![pick_folder])
@@ -131,6 +164,7 @@ fn main() {
                     eprintln!("Ядро не открыло порт 8765 за 8 секунд.");
                 }
             }
+            fit_work_area(app);
             open_start_page(app);
             #[cfg(target_os = "macos")]
             install_russian_menu(app.handle())?;

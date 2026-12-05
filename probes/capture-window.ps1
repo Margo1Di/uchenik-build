@@ -61,9 +61,15 @@ function Save-Page([string]$Page, [string]$FileName) {
     exit 1
   }
 }
-Save-Page "connect" "app-connect.png"
 Save-Page "learning" "app-learning.png"
+Save-Page "chat" "app-chat.png"
 Save-Page "knowledge" "app-knowledge.png"
+Save-Page "notes" "app-notes.png"
+Save-Page "skills" "app-skills.png"
+Save-Page "development" "app-development.png"
+Save-Page "connect" "app-connect.png"
+Save-Page "telegram" "app-telegram.png"
 Save-Page "settings" "app-settings.png"
+Save-Page "activity" "app-activity.png"
 Get-Process | Where-Object { $_.ProcessName -match "uchenik" } | Stop-Process -Force -ErrorAction SilentlyContinue
 exit 0

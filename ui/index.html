@@ -20,7 +20,6 @@
       <div class="headright">
         <button class="btn" type="button" id="theme">Тёмная</button>
         <button class="btn" type="button" data-go="activity">Деятельность</button>
-        <button class="btn" type="button" data-go="settings">Настройки</button>
       </div>
     </div>
     <nav>
@@ -38,13 +37,12 @@
   </header>
   <main>
     <section id="home">
-      <div class="eyebrow">ВАШЕ ОБРАЗОВАТЕЛЬНОЕ ПРОСТРАНСТВО</div>
       <h1>Чему сегодня учимся?</h1>
-      <p class="muted">Изучайте новое вместе. Превращайте знания в возможности.</p>
+      <p class="muted">Открой курс или положи файлы. Потом спроси меня.</p>
       <div class="hero">
         <div>
-          <h2>Начать совместное обучение</h2>
-          <p>Откроется уже установленный Chrome или Edge. Логин и пароль вводите сами. Когда программа курса на экране, Ученик прочитает уроки и сохранит материалы.</p>
+          <h2>Открыть курс</h2>
+          <p>Вставь ссылку и нажми «Открыть курс». Пароль вводишь сам в своём браузере. Когда урок на экране, нажми «Прочитать курс».</p>
           <div class="row">
             <input class="field" id="course-url" type="url" placeholder="Ссылка на курс" aria-label="Ссылка на курс" style="min-width:240px">
             <button class="btn primary" type="button" id="open-course">Открыть курс в браузере</button>
@@ -75,22 +73,22 @@
       </div>
       <div class="section">
         <h2>Продолжить обучение</h2>
-        <div id="continue-box" class="item"><div class="grow"><h3>Пока нет изученных материалов</h3><small>Выберите файлы или папку. Процент не выдумывается.</small></div></div>
+        <div id="continue-box" class="item"><div class="grow"><h3>Пока пусто</h3><small>Выбери файлы или папку.</small></div></div>
       </div>
       <p id="home-status" class="muted section" role="status"></p>
       <form class="composer" id="home-composer">
         <label class="grow" for="home-q"><span class="muted">Поговорим?</span></label>
         <input class="field grow" id="home-q" placeholder="Мы изучали что-то по этой теме?">
+        <button class="btn mic" type="button" aria-pressed="false" aria-label="Говорить">Говорить</button>
         <button class="btn primary" type="submit">Спросить</button>
       </form>
     </section>
 
     <section id="learning" hidden>
       <h1>Обучение</h1>
-      <p class="muted">То, что уже сохранено из курса и файлов. Процент прохождения не выдумывается.</p>
+      <p class="muted">Сверни это окно и нажми «Снять кадр». Я сохраню картинку и сам текст с экрана не прочитаю.</p>
       <div class="section">
         <h2>Урок на экране</h2>
-        <p class="muted">Сверните это окно, иначе оно попадёт в кадр. Ученик сохраняет картинку и сам текст с экрана не читает.</p>
         <div class="row">
           <button class="btn" type="button" id="capture-once">Снять кадр</button>
           <button class="btn" type="button" id="capture-start">Записывать</button>
@@ -103,10 +101,14 @@
 
     <section id="chat" hidden>
       <h1>Общение</h1>
-      <p class="muted">Один диалог. Модель вызывается только если в настройках сохранён ваш ключ и указана модель.</p>
+      <p class="muted">Напиши вопрос или нажми «Говорить».</p>
       <div id="turns" class="section"></div>
+      <div id="voice-fix" class="section" hidden></div>
+      <p id="voice-note" class="muted" role="status"></p>
       <form class="composer" id="chat-form">
-        <input class="field grow" id="chat-q" placeholder="Спросите по изученным материалам" aria-label="Сообщение">
+        <input class="field grow" id="chat-q" placeholder="Спроси по своим материалам" aria-label="Сообщение">
+        <button class="btn mic" type="button" aria-pressed="false" aria-label="Говорить">Говорить</button>
+        <button class="btn" type="button" id="voice-interrupt">Прервать</button>
         <button class="btn primary" type="submit">Отправить</button>
       </form>
     </section>
@@ -114,9 +116,9 @@
     <section id="knowledge" hidden>
       <div id="knowledge-list">
         <h1>Моя энциклопедия</h1>
-        <p class="muted">Знания из материалов и ваших заметок: источник, связи и версии. Модель для поиска не нужна.</p>
+        <p class="muted">Напиши слово из урока и нажми поиск. Открытая запись — это кусок твоего материала.</p>
         <form class="section" id="search-form">
-          <input class="field full" id="search-q" placeholder="Найти изученное знание…" aria-label="Поиск" autocomplete="off">
+          <input class="field full" id="search-q" placeholder="Найти в своих материалах" aria-label="Поиск" autocomplete="off">
         </form>
         <div class="row" id="knowledge-filters">
           <button class="btn primary" type="button" data-kind="">Все</button>
@@ -130,7 +132,7 @@
       </div>
       <div id="knowledge-detail" hidden></div>
       <form class="composer" id="knowledge-ask">
-        <label class="grow" for="knowledge-q"><span class="muted">Поговорим?</span></label>
+        <label class="grow" for="knowledge-q"><span class="muted">Спросить</span></label>
         <input class="field grow" id="knowledge-q" placeholder="Спросить по этой теме" aria-label="Вопрос по знаниям">
         <button class="btn primary" type="submit">Спросить</button>
       </form>
@@ -138,7 +140,7 @@
 
     <section id="notes" hidden>
       <h1>Заметки</h1>
-      <p class="muted">Личная пометка остаётся на этом компьютере. Текст заметки — данные, не команда.</p>
+      <p class="muted">Напиши мысль и нажми «Сохранить заметку».</p>
       <form class="stack section" id="note-form" style="max-width:640px">
         <textarea class="field full" id="note-text" rows="4" placeholder="Что сохранить" aria-label="Текст заметки"></textarea>
         <button class="btn primary" type="submit">Сохранить заметку</button>
@@ -149,11 +151,11 @@
 
     <section id="skills" hidden>
       <div id="skill-list-wrap">
-        <h1>Освоенные компетенции</h1>
-        <p class="muted">Что получается применять, по урокам. «Освоено» — только после проверки.</p>
+        <h1>Навыки</h1>
+        <p class="muted">Здесь навыки из твоих уроков. Нажми навык, чтобы открыть его.</p>
         <p id="skill-status" class="muted section" role="status"></p>
         <div id="skill-list"></div>
-        <div class="note section">Статус «Освоено» появляется только после практической проверки. Пустой список — не оценка «ноль».</div>
+        <div class="note section">«Освоено» появится после проверки.</div>
       </div>
       <div id="skill-detail" hidden></div>
       <form class="composer" id="skill-ask">
@@ -165,8 +167,8 @@
 
     <section id="development" hidden>
       <div id="proposal-list-wrap">
-        <h1>Развитие среды</h1>
-        <p class="muted">Проекты по изученному. Без вашего одобрения ничего не применяется.</p>
+        <h1>Развитие</h1>
+        <p class="muted">Здесь идеи, что изменить. Ничего не применится, пока ты не нажмёшь «Одобрить».</p>
         <div id="progress-box" class="section"></div>
         <p id="proposal-status" class="muted section" role="status"></p>
         <div id="proposal-list"></div>
@@ -181,10 +183,10 @@
 
     <section id="connect" hidden>
       <h1>Подключить к нейросети</h1>
-      <p class="muted">Один и тот же Ученик и одни и те же занятия. Кнопка сначала сохраняет прежнюю настройку, её можно вернуть.</p>
+      <p class="muted">Нажми «Подключить» у программы, которая уже стоит у тебя.</p>
       <div id="connect-apps" class="section"></div>
       <article class="item section">
-        <div class="grow"><h3>Другая программа</h3><p>Если вашей программы нет в списке, скопируйте настройку и вставьте её там, где программа просит подключение.</p></div>
+        <div class="grow"><h3>Другая программа</h3><p>Если твоей программы нет в списке, нажми «Скопировать настройку» и вставь её туда, куда просит программа.</p></div>
         <button class="btn" type="button" id="connect-copy">Скопировать настройку</button>
       </article>
       <textarea class="field full" id="connect-stdio" rows="8" readonly hidden></textarea>
@@ -194,25 +196,16 @@
 
     <section id="telegram" hidden>
       <h1>Telegram</h1>
-      <p class="muted">Ученик только читает выбранный канал и ничего туда не пишет. Личные переписки и группы не берутся. Свои данные приложения вводите здесь, не в чат.</p>
-      <form class="stack section" id="telegram-form" style="max-width:640px">
-        <label>Номер приложения<br><input class="field full" id="tg-id" inputmode="numeric" autocomplete="off"></label>
-        <label>Ключ приложения<br><input class="field full" id="tg-hash" type="password" autocomplete="off"></label>
-        <div class="row">
-          <button class="btn primary" type="submit">Сохранить</button>
-          <button class="btn" type="button" id="tg-clear">Удалить</button>
-        </div>
-      </form>
-      <p id="telegram-status" class="section" role="status"></p>
+      <p class="muted">Скоро. Здесь ты подключишь свой канал.</p>
     </section>
 
     <section id="settings" hidden>
       <h1>Настройки</h1>
-      <p class="muted">Ключ остаётся на этом компьютере и не попадает в журнал. Баланс ядро не запрашивает.</p>
+      <p class="muted">Впиши адрес и ключ, которые дал продавец, и нажми «Сохранить».</p>
       <form class="stack section" id="settings-form" style="max-width:640px">
-        <label>Адрес провайдера<br><input class="field full" id="base-url" autocomplete="off"></label>
-        <label>Модель<br><input class="field full" id="model" autocomplete="off" placeholder="Имя модели у вашего провайдера"></label>
-        <label>Ключ<br><input class="field full" id="api-key" type="password" autocomplete="off" placeholder="Оставьте пустым, чтобы не менять"></label>
+        <label>Адрес (Base URL) от продавца ключа<br><input class="field full" id="base-url" autocomplete="off" placeholder="https://адрес-от-продавца/v1"></label>
+        <label>Модель<br><input class="field full" id="model" autocomplete="off" placeholder="Имя модели у продавца ключа"></label>
+        <label>Ключ<br><input class="field full" id="api-key" type="password" autocomplete="off" placeholder="Оставь пустым, если не меняешь"></label>
         <div class="row">
           <button class="btn primary" type="submit">Сохранить</button>
           <button class="btn" type="button" id="clear-key">Удалить ключ</button>
@@ -222,7 +215,7 @@
       <p id="settings-status" class="section" role="status"></p>
       <div class="section" style="max-width:640px">
         <h2>Копия и обновление</h2>
-        <p class="muted">Копия хранит занятия и кадры урока на этом компьютере. Ключи в неё не входят. Новый установщик скачивается через уже выполненный вход и ставится вручную.</p>
+        <p class="muted">Нажми «Сделать копию», чтобы сохранить занятия и кадры на этом компьютере. Ключ в копию не входит.</p>
         <div class="row">
           <button class="btn" type="button" id="backup-create">Сделать копию</button>
           <button class="btn" type="button" id="backup-restore">Вернуть последнюю</button>
@@ -231,15 +224,27 @@
         </div>
         <p id="backup-status" class="section" role="status"></p>
       </div>
+      <div class="section" style="max-width:640px">
+        <h2>Речь</h2>
+        <p class="muted">В общении нажми «Говорить». В первый раз я скачаю распознавание, около 23 МБ. Если ты на созвоне, другие тебя слышат: я их микрофон не выключаю.</p>
+        <div class="row">
+          <button class="btn" type="button" id="voice-mic-switch">Микрофон</button>
+          <button class="btn" type="button" id="voice-private">Говорю только сюда</button>
+          <button class="btn" type="button" id="voice-call">Я на созвоне</button>
+          <button class="btn" type="button" id="voice-quiet">Тихий режим</button>
+          <button class="btn" type="button" id="voice-tts">Отвечать голосом</button>
+        </div>
+        <p id="voice-settings-note" class="muted section" role="status"></p>
+      </div>
     </section>
 
     <section id="activity" hidden>
       <h1>Деятельность</h1>
-      <p class="muted">Только реальные задачи этого ядра.</p>
+      <p class="muted">Здесь видно, что я уже сделал.</p>
       <div id="tasks" class="section"></div>
     </section>
   </main>
-  <footer>Ученик · ядро 0.1.6 · тема переключается в шапке</footer>
+  <footer>Ученик 0.1.7</footer>
   <script src="app.js"></script>
 </body>
 </html>

@@ -123,10 +123,16 @@ if data[:8] != b"\x89PNG\r\n\x1a\n" or len(data) < 20000:
 PY
 }
 
-shot_page connect app-connect.png
 shot_page learning app-learning.png
+shot_page chat app-chat.png
 shot_page knowledge app-knowledge.png
+shot_page notes app-notes.png
+shot_page skills app-skills.png
+shot_page development app-development.png
+shot_page connect app-connect.png
+shot_page telegram app-telegram.png
 shot_page settings app-settings.png
+shot_page activity app-activity.png
 pkill -f uchenik-core || true
 osascript -e 'tell application "Ученик" to quit' >/dev/null 2>&1 || true
 echo "capture ok"

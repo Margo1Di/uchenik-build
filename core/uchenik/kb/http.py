@@ -58,7 +58,7 @@ def handle_get(handler, parsed) -> bool:
             return True
         if path == "/v1/competencies":
             data = list_competencies(db, _first(query, "status"), _int(query, "limit", 20), _offset(query))
-            summary = "Навыки по урокам." if data["competencies"] else "Навыков пока нет. Это не оценка «ноль»."
+            summary = "Навыки из уроков." if data["competencies"] else "Навыков пока нет."
             handler._send(200, ok_body(summary, data))
             return True
         found = re.fullmatch(rf"/v1/competencies/({_ID})", path)

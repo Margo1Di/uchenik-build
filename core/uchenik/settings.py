@@ -36,7 +36,7 @@ def _write_private(path: Path, payload: bytes) -> None:
 
 def load_public() -> dict:
     path = _settings_path()
-    raw = {"base_url": DEFAULT_BASE, "model": ""}
+    raw = {"base_url": "", "model": ""}
     if path.is_file() and not path.is_symlink():
         try:
             found = json.loads(path.read_text(encoding="utf-8"))
@@ -52,7 +52,7 @@ def load_public() -> dict:
         "status": "unknown",
         "amount": None,
         "currency": None,
-        "note": "Баланс неизвестен. Ядро не запрашивает счёт и не выдумывает сумму.",
+        "note": "Сумму на счёте я не смотрю.",
     }
     return raw
 

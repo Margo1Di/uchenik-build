@@ -11,7 +11,7 @@ function show(name) {
   if (name === "activity") loadTasks();
   if (name === "settings") loadSettings();
   if (name === "connect") loadConnect();
-  if (name === "telegram") loadTelegram();
+  if (name === "telegram") return;
   if (name === "home") loadContinue();
   if (name === "learning" || name === "notes") loadDocuments();
   if (name === "learning") loadCapture();
@@ -142,14 +142,23 @@ document.getElementById("import-folder").onclick = async () => {
   }
 };
 
+function selectedText() {
+  const sel = window.getSelection();
+  if (!sel || sel.isCollapsed) return "";
+  const node = sel.anchorNode && (sel.anchorNode.parentElement || sel.anchorNode);
+  if (node && node.closest && node.closest("input, textarea")) return "";
+  return String(sel).replace(/\s+/g, " ").trim().slice(0, 8000);
+}
+
 async function ask(text) {
   const result = await api("/v1/dialogue", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ message: text }),
+    body: JSON.stringify({ message: text, selection: selectedText() }),
   });
   show("chat");
   await loadTurns();
+  if (result.needs_choice) showFix(result);
   return result;
 }
 
@@ -196,7 +205,9 @@ document.getElementById("knowledge-filters").onclick = (event) => {
 };
 
 ["knowledge-ask", "skill-ask", "proposal-ask"].forEach((id) => {
-  document.getElementById(id).onsubmit = async (event) => {
+  const form = document.getElementById(id);
+  if (!form) return;
+  form.onsubmit = async (event) => {
     event.preventDefault();
     const input = event.target.querySelector("input");
     const text = input.value.trim();
@@ -210,26 +221,8 @@ document.getElementById("knowledge-filters").onclick = (event) => {
   };
 });
 
-async function loadTurns() {
-  const data = await api("/v1/dialogue");
-  const box = document.getElementById("turns");
-  if (!data.turns.length) {
-    box.innerHTML = `<p class="muted">История пуста. Спросите с главной или отсюда.</p>`;
-    return;
-  }
-  box.innerHTML = data.turns.map((turn) => {
-    const klass = turn.role === "user" ? "bubble" : "reply";
-    const who = turn.role === "user" ? "Вы" : "Ученик";
-    return `<div class="${klass}"><small>${who}</small><p>${escapeHtml(turn.body)}</p></div>`;
-  }).join("");
-}
-
 function renderHits(hits) {
   const box = document.getElementById("hits");
-  if (!hits.length) {
-    box.innerHTML = `<p class="muted">Ничего не нашлось. Это честный пустой ответ, не догадка.</p>`;
-    return;
-  }
   box.innerHTML = hits.map((hit) => `
     <article class="item">
       <span class="icon" aria-hidden="true">▤</span>
@@ -257,8 +250,9 @@ async function loadSettings() {
   document.getElementById("model").value = data.model || "";
   document.getElementById("api-key").value = "";
   document.getElementById("settings-status").textContent = data.key_set
-    ? "Ключ сохранён. " + data.balance.note
-    : "Ключ ещё не задан. " + data.balance.note;
+    ? "Ключ сохранён."
+    : "Ключ ещё не задан.";
+  await loadVoice();
 }
 
 document.getElementById("settings-form").onsubmit = async (event) => {
@@ -406,14 +400,8 @@ document.getElementById("capture-once").onclick = () => capture({});
 document.getElementById("capture-start").onclick = () => capture({ start: true });
 document.getElementById("capture-stop").onclick = () => capture({ stop: true });
 
-async function loadTelegram() {
-  const data = await api("/v1/telegram");
-  document.getElementById("telegram-status").textContent = data.api_set
-    ? "Данные приложения сохранены на этом компьютере. " + data.note
-    : data.note;
-}
-
-document.getElementById("telegram-form").onsubmit = async (event) => {
+const telegramForm = document.getElementById("telegram-form");
+if (telegramForm) telegramForm.onsubmit = async (event) => {
   event.preventDefault();
   const box = document.getElementById("telegram-status");
   try {
@@ -432,7 +420,8 @@ document.getElementById("telegram-form").onsubmit = async (event) => {
   }
 };
 
-document.getElementById("tg-clear").onclick = async () => {
+const telegramClear = document.getElementById("tg-clear");
+if (telegramClear) telegramClear.onclick = async () => {
   const result = await api("/v1/telegram", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -450,7 +439,7 @@ async function loadDocuments() {
   const all = data.documents || [];
   const noteItems = all.filter((item) => String(item.source || "").startsWith("заметка"));
   if (lessons) {
-    lessons.innerHTML = all.length ? all.map(documentCard).join("") : `<div class="item"><div class="grow"><h3>В базе пока пусто</h3><small>Откройте курс в браузере и нажмите «Прочитать курс».</small></div><button class="btn" type="button" data-go="home">На главную</button></div>`;
+    lessons.innerHTML = all.length ? all.map(documentCard).join("") : `<div class="item"><div class="grow"><h3>Пока пусто</h3><small>Открой курс на главной и нажми «Прочитать курс».</small></div><button class="btn" type="button" data-go="home">На главную</button></div>`;
   }
   if (notes) {
     notes.innerHTML = noteItems.length ? noteItems.map(documentCard).join("") : `<p class="muted">Заметок ещё нет.</p>`;
@@ -466,7 +455,7 @@ document.getElementById("note-form").onsubmit = async (event) => {
   const text = document.getElementById("note-text").value.trim();
   const box = document.getElementById("note-status");
   if (!text) {
-    box.textContent = "Напишите текст заметки.";
+    box.textContent = "Напиши текст заметки.";
     return;
   }
   try {
@@ -544,8 +533,8 @@ async function loadKnowledge() {
     const articles = (data.data && data.data.articles) || [];
     if (!articles.length) {
       document.getElementById("hits").innerHTML = query
-        ? `<p class="muted">Ничего не нашлось. Это честный пустой ответ, не догадка.</p>`
-        : `<div class="item"><div class="grow"><h3>Записей пока нет</h3><small>Передайте материалы на главной. Энциклопедия соберётся из них сама. Пусто — не оценка «ноль».</small></div></div>`;
+        ? `<p class="muted">Ничего не нашлось. Попробуй другое слово.</p>`
+        : `<div class="item"><div class="grow"><h3>Записей пока нет</h3><small>Сначала сохрани материалы на главной.</small></div></div>`;
       return;
     }
     renderHits(articles);
@@ -685,7 +674,7 @@ async function loadSkills() {
     const items = data.data.competencies || [];
     const host = document.getElementById("skill-list");
     if (!items.length) {
-      host.innerHTML = `<div class="item"><div class="grow"><h3>Навыков пока нет</h3><small>Они появляются из уроков, где метод изложен по шагам. Пустой список — не оценка «ноль».</small></div></div>`;
+      host.innerHTML = `<div class="item"><div class="grow"><h3>Навыков пока нет</h3><small>Они появятся из уроков, где есть шаги.</small></div></div>`;
       return;
     }
     const groups = new Map();
@@ -1121,6 +1110,330 @@ function escapeHtml(value) {
   return String(value || "").replace(/[&<>"']/g, (char) => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
   }[char]));
+}
+
+let voiceState = null;
+let voiceRec = null;
+let voiceArm = null;
+let voiceMode = "";
+let voiceLock = false;
+let voiceSession = 0;
+
+function voiceNote(text) {
+  const note = document.getElementById("voice-note");
+  const settings = document.getElementById("voice-settings-note");
+  const home = document.getElementById("home");
+  const homeStatus = document.getElementById("home-status");
+  if (note) note.textContent = text || "";
+  if (settings && text) settings.textContent = text;
+  if (homeStatus && home && !home.hidden && text) homeStatus.textContent = text;
+}
+
+function paintVoice(data) {
+  voiceState = data;
+  document.querySelectorAll(".mic").forEach((button) => {
+    const on = !!(voiceRec || data.listening);
+    button.classList.toggle("listening", on);
+    button.textContent = on ? "Стоп" : "Говорить";
+    button.setAttribute("aria-pressed", on ? "true" : "false");
+  });
+  const mic = document.getElementById("voice-mic-switch");
+  const quiet = document.getElementById("voice-quiet");
+  const tts = document.getElementById("voice-tts");
+  const call = document.getElementById("voice-call");
+  const priv = document.getElementById("voice-private");
+  if (mic) mic.textContent = data.mic_enabled ? "Выключить микрофон" : "Включить микрофон";
+  if (quiet) quiet.textContent = data.quiet ? "Тихий режим включён" : "Тихий режим";
+  if (tts) tts.textContent = data.tts_enabled ? "Не говорить вслух" : "Отвечать голосом";
+  if (call) call.textContent = data.conference_mic === "open" ? "Созвон закончился" : "Я на созвоне";
+  if (priv) priv.textContent = data.isolation_confirmed ? "Говорю только сюда" : "Говорю только сюда";
+  const settings = document.getElementById("voice-settings-note");
+  if (settings) {
+    const ready = data.model_ready ? "Распознавание уже на этом компьютере." : "Распознавание ещё не скачано. В первый раз понадобится интернет, около 23 МБ.";
+    const progress = data.download && data.download.message ? data.download.message : "";
+    settings.textContent = [data.note, progress, ready].filter(Boolean).join(" ");
+  }
+}
+
+async function loadVoice() {
+  try {
+    paintVoice(await api("/v1/voice"));
+  } catch (error) {
+    voiceNote(error.message);
+  }
+}
+
+async function patchVoice(body) {
+  const payload = Object.assign({ expected_version: voiceState ? voiceState.version : undefined }, body);
+  const data = await api("/v1/voice", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  paintVoice(data);
+  if (data.note) voiceNote(data.note);
+  return data;
+}
+
+function showFix(result) {
+  const box = document.getElementById("voice-fix");
+  if (!box || !result || !result.saved_id) return;
+  const alternatives = result.alternatives || [];
+  box.hidden = false;
+  box.innerHTML = `
+    <p>Если имелось в виду другое, поправьте текст.</p>
+    <textarea class="field full" id="fix-body" aria-label="Что сохранить"></textarea>
+    <div class="row">
+      <button class="btn primary" type="button" id="fix-yes">Да, это</button>
+      <button class="btn" type="button" id="fix-save">Сохранить поправку</button>
+      ${alternatives.map((item, index) => `<button class="btn" type="button" data-alt="${index}">Сохранить: ${escapeHtml(item.label || "другое")}</button>`).join("")}
+    </div>`;
+  box.querySelector("#fix-body").value = result.preview || "";
+  box.querySelector("#fix-yes").onclick = () => sendFix({ confirm: true, saved_id: result.saved_id });
+  box.querySelector("#fix-save").onclick = () => sendFix({ saved_id: result.saved_id, body: box.querySelector("#fix-body").value });
+  box.querySelectorAll("[data-alt]").forEach((button) => {
+    button.onclick = () => {
+      const item = alternatives[Number(button.dataset.alt)];
+      if (item) sendFix({ saved_id: result.saved_id, body: item.text || "" });
+    };
+  });
+}
+
+async function sendFix(body) {
+  const box = document.getElementById("voice-fix");
+  try {
+    const result = await api("/v1/knowledge/save", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (box) box.hidden = true;
+    voiceNote(result.summary || "Сохранил.");
+    await loadTurns();
+  } catch (error) {
+    voiceNote(error.message);
+  }
+}
+
+function floatTo16k(chunks, rate) {
+  let total = 0;
+  chunks.forEach((chunk) => { total += chunk.length; });
+  const joined = new Float32Array(total);
+  let offset = 0;
+  chunks.forEach((chunk) => { joined.set(chunk, offset); offset += chunk.length; });
+  if (!rate || rate === 16000) return joined;
+  const outLen = Math.max(1, Math.round(joined.length * 16000 / rate));
+  const out = new Float32Array(outLen);
+  const scale = rate / 16000;
+  for (let i = 0; i < outLen; i += 1) {
+    const pos = i * scale;
+    const left = Math.min(joined.length - 1, Math.floor(pos));
+    const right = Math.min(joined.length - 1, left + 1);
+    const mix = pos - left;
+    out[i] = joined[left] * (1 - mix) + joined[right] * mix;
+  }
+  return out;
+}
+
+function wavBase64(samples) {
+  const buffer = new ArrayBuffer(44 + samples.length * 2);
+  const view = new DataView(buffer);
+  const write = (pos, text) => { for (let i = 0; i < text.length; i += 1) view.setUint8(pos + i, text.charCodeAt(i)); };
+  write(0, "RIFF");
+  view.setUint32(4, 36 + samples.length * 2, true);
+  write(8, "WAVE");
+  write(12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, 16000, true);
+  view.setUint32(28, 32000, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  write(36, "data");
+  view.setUint32(40, samples.length * 2, true);
+  let pos = 44;
+  for (let i = 0; i < samples.length; i += 1) {
+    const sample = Math.max(-1, Math.min(1, samples[i] || 0));
+    view.setInt16(pos, sample < 0 ? sample * 0x8000 : sample * 0x7fff, true);
+    pos += 2;
+  }
+  const bytes = new Uint8Array(buffer);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(binary);
+}
+
+async function beginMic() {
+  if (voiceLock || voiceRec) return;
+  voiceLock = true;
+  const session = ++voiceSession;
+  try {
+    await openMic(session);
+  } finally {
+    voiceLock = false;
+  }
+}
+
+async function openMic(session) {
+  if (!voiceState) await loadVoice();
+  if (session !== voiceSession) return;
+  if (voiceState && !voiceState.can_listen) {
+    voiceNote(voiceState.note || "Сейчас я не слушаю. Напишите текстом.");
+    return;
+  }
+  if (voiceState && !voiceState.model_ready) {
+    voiceNote("В первый раз скачиваю распознавание речи, около 23 МБ. Интернет нужен только для этого.");
+  }
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
+  } catch (error) {
+    voiceNote("Нет доступа к микрофону. Разрешите его в системе или напишите текстом.");
+    return;
+  }
+  if (session !== voiceSession) {
+    stream.getTracks().forEach((track) => track.stop());
+    return;
+  }
+  try {
+    await patchVoice({ listening: true });
+  } catch (error) {
+    stream.getTracks().forEach((track) => track.stop());
+    voiceNote(error.message);
+    return;
+  }
+  if (session !== voiceSession || (voiceState && !voiceState.can_listen)) {
+    stream.getTracks().forEach((track) => track.stop());
+    if (voiceState && !voiceState.can_listen) voiceNote(voiceState.note || "Сейчас я не слушаю. Напишите текстом.");
+    return;
+  }
+  const ctx = new AudioContext();
+  const source = ctx.createMediaStreamSource(stream);
+  const proc = ctx.createScriptProcessor(4096, 1, 1);
+  const mute = ctx.createGain();
+  mute.gain.value = 0;
+  const chunks = [];
+  const maxSamples = ctx.sampleRate * 60;
+  let total = 0;
+  proc.onaudioprocess = (event) => {
+    if (total >= maxSamples) return;
+    const data = event.inputBuffer.getChannelData(0);
+    total += data.length;
+    chunks.push(new Float32Array(data));
+  };
+  source.connect(proc);
+  proc.connect(mute);
+  mute.connect(ctx.destination);
+  voiceRec = { stream, ctx, proc, chunks, rate: ctx.sampleRate };
+  if (voiceState) paintVoice(voiceState);
+}
+
+async function endMic() {
+  voiceSession += 1;
+  const rec = voiceRec;
+  voiceRec = null;
+  if (voiceState) paintVoice(voiceState);
+  if (!rec) return;
+  rec.proc.disconnect();
+  rec.stream.getTracks().forEach((track) => track.stop());
+  try { await patchVoice({ listening: false }); } catch (error) {}
+  const samples = floatTo16k(rec.chunks, rec.rate);
+  try { await rec.ctx.close(); } catch (error) {}
+  voiceNote("Распознаю речь на этом компьютере.");
+  const progressTimer = setInterval(() => {
+    api("/v1/voice").then((data) => {
+      if (data.download && data.download.message) voiceNote(data.download.message);
+    }).catch(() => {});
+  }, 700);
+  try {
+    const result = await api("/v1/voice/utterance", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        audio_base64: wavBase64(samples),
+        stream: "owner_mic",
+        selection: selectedText(),
+        expected_version: voiceState ? voiceState.version : undefined,
+      }),
+    });
+    if (result.version && voiceState) voiceState.version = result.version;
+    voiceNote(result.summary || result.note || "");
+    if (result.answer) {
+      show("chat");
+      await loadTurns();
+      if (result.needs_choice) showFix(result);
+    }
+    await loadVoice();
+  } catch (error) {
+    voiceNote(error.message);
+    await loadVoice();
+  } finally {
+    clearInterval(progressTimer);
+  }
+}
+
+document.querySelectorAll(".mic").forEach((button) => {
+  button.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0) return;
+    try { button.setPointerCapture(event.pointerId); } catch (error) {}
+    voiceArm = setTimeout(() => {
+      voiceArm = null;
+      voiceMode = "hold";
+      beginMic();
+    }, 250);
+  });
+  button.addEventListener("pointerup", () => {
+    if (voiceArm) {
+      clearTimeout(voiceArm);
+      voiceArm = null;
+      voiceMode = "toggle";
+      if (voiceRec) endMic();
+      else beginMic();
+      return;
+    }
+    if (voiceMode === "hold") endMic();
+  });
+});
+
+document.getElementById("voice-interrupt").onclick = async () => {
+  try {
+    const result = await api("/v1/voice/interrupt", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ expected_version: voiceState ? voiceState.version : undefined }),
+    });
+    paintVoice(result);
+    voiceNote(result.summary || "");
+  } catch (error) {
+    voiceNote(error.message);
+  }
+};
+
+document.getElementById("voice-mic-switch").onclick = () => patchVoice({ mic_enabled: !(voiceState && voiceState.mic_enabled) }).catch((error) => voiceNote(error.message));
+document.getElementById("voice-private").onclick = () => patchVoice({ isolation_confirmed: true, conference_mic: "unknown" }).catch((error) => voiceNote(error.message));
+document.getElementById("voice-call").onclick = () => {
+  const open = voiceState && voiceState.conference_mic === "open";
+  patchVoice({ conference_mic: open ? "closed" : "open" }).catch((error) => voiceNote(error.message));
+};
+document.getElementById("voice-quiet").onclick = () => patchVoice({ quiet: !(voiceState && voiceState.quiet) }).catch((error) => voiceNote(error.message));
+document.getElementById("voice-tts").onclick = () => patchVoice({ tts_enabled: !(voiceState && voiceState.tts_enabled) }).catch((error) => voiceNote(error.message));
+
+async function loadTurns() {
+  const data = await api("/v1/dialogue");
+  const box = document.getElementById("turns");
+  if (!data.turns.length) {
+    box.innerHTML = `<p class="muted">Пока пусто. Напиши вопрос или нажми «Говорить».</p>`;
+  } else {
+    box.innerHTML = data.turns.map((turn) => {
+      const klass = turn.role === "user" ? "bubble" : "reply";
+      const who = turn.role === "user" ? "Ты" : "Ученик";
+      return `<div class="${klass}"><small>${who}</small><p>${escapeHtml(turn.body)}</p></div>`;
+    }).join("");
+  }
+  if (data.pending) showFix(data.pending);
 }
 
 const params = new URLSearchParams(location.search);

@@ -1,2 +1,3 @@
 CFBundleDisplayName = "Ученик";
 CFBundleName = "Ученик";
+NSMicrophoneUsageDescription = "Ученик слушает вас, только когда вы нажали «Говорить». Речь распознаётся на этом компьютере.";

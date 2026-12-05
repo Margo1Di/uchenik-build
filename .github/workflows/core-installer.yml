@@ -86,11 +86,43 @@ jobs:
             --hidden-import openai \
             --hidden-import mcp.server.fastmcp \
             --hidden-import mcp.server.stdio \
+            --hidden-import numpy \
+            --hidden-import sherpa_onnx \
+            --collect-all sherpa_onnx \
+            --collect-all av \
             --exclude-module mcp.cli \
             --exclude-module openai.helpers \
             core/launch.py
           mkdir -p src-tauri/binaries
           cp dist/uchenik-core.exe src-tauri/binaries/uchenik-core-x86_64-pc-windows-msvc.exe
+          msys_home="${RUNNER_TEMP}/uchenik-voice"
+          mkdir -p "$msys_home"
+          if command -v cygpath >/dev/null; then
+            export UCHENIK_HOME="$(cygpath -w "$msys_home")"
+          else
+            export UCHENIK_HOME="$msys_home"
+          fi
+          set +e
+          ./dist/uchenik-core.exe voice-fetch
+          fetch_code=$?
+          set -e
+          echo "voice-fetch exit ${fetch_code}"
+          find "$msys_home" -maxdepth 3 -type f | head -40 || true
+          if [ "$fetch_code" -ne 0 ]; then
+            cat "$msys_home/models/download.json" || true
+            exit "$fetch_code"
+          fi
+          wav="${GITHUB_WORKSPACE}/core/tests/fixtures/ru-short.wav"
+          test -f "$wav"
+          if command -v cygpath >/dev/null; then
+            wav_arg="$(cygpath -w "$wav")"
+            heard_arg="$(cygpath -w "${RUNNER_TEMP}/heard.json")"
+          else
+            wav_arg="$wav"
+            heard_arg="${RUNNER_TEMP}/heard.json"
+          fi
+          ./dist/uchenik-core.exe voice-transcribe "$wav_arg" "$heard_arg"
+          python -c 'import json,sys; found=json.load(open(sys.argv[1],encoding="utf-8")); assert found.get("ok") and "люблю" in found.get("text",""), found' "$heard_arg"
           npm install --cache ~/.npm
           npx tauri icon src-tauri/icons/icon.png -o src-tauri/icons
           # Секреты подписи на проверке ветки не обязательны: пустые переменные снимаются.
@@ -125,7 +157,7 @@ jobs:
             bundles: dmg,app
             installer: Uchenik_VERSION_mac-intel.dmg
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -167,6 +199,10 @@ jobs:
             --hidden-import openai \
             --hidden-import mcp.server.fastmcp \
             --hidden-import mcp.server.stdio \
+            --hidden-import numpy \
+            --hidden-import sherpa_onnx \
+            --collect-all sherpa_onnx \
+            --collect-all av \
             --exclude-module mcp.cli \
             --exclude-module openai.helpers \
             core/launch.py
@@ -174,6 +210,25 @@ jobs:
           if [ "${{ matrix.os }}" = "windows-latest" ]; then
             cp dist/uchenik-core.exe "src-tauri/binaries/uchenik-core-${{ matrix.target }}.exe"
             ./dist/uchenik-core.exe --measure > measure-frozen.json
+            msys_home="${RUNNER_TEMP}/uchenik-voice"
+            mkdir -p "$msys_home"
+            if command -v cygpath >/dev/null; then
+              export UCHENIK_HOME="$(cygpath -w "$msys_home")"
+            else
+              export UCHENIK_HOME="$msys_home"
+            fi
+            ./dist/uchenik-core.exe voice-fetch
+            wav="${GITHUB_WORKSPACE}/core/tests/fixtures/ru-short.wav"
+            test -f "$wav"
+            if command -v cygpath >/dev/null; then
+              wav_arg="$(cygpath -w "$wav")"
+              heard_arg="$(cygpath -w "${RUNNER_TEMP}/heard.json")"
+            else
+              wav_arg="$wav"
+              heard_arg="${RUNNER_TEMP}/heard.json"
+            fi
+            ./dist/uchenik-core.exe voice-transcribe "$wav_arg" "$heard_arg"
+            python -c 'import json,sys; found=json.load(open(sys.argv[1],encoding="utf-8")); assert found.get("ok") and "люблю" in found.get("text",""), found' "$heard_arg"
           else
             cp dist/uchenik-core "src-tauri/binaries/uchenik-core-${{ matrix.target }}"
             chmod +x "src-tauri/binaries/uchenik-core-${{ matrix.target }}"
@@ -239,8 +294,15 @@ jobs:
             app-window.png
             app-connect.png
             app-learning.png
+            app-chat.png
             app-knowledge.png
+            app-notes.png
+            app-skills.png
+            app-development.png
+            app-connect.png
+            app-telegram.png
             app-settings.png
+            app-activity.png
             window-list.txt
       - name: Upload installer
         uses: actions/upload-artifact@v4

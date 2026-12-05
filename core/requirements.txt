@@ -1,2 +1,6 @@
 openai==1.109.1
 mcp==1.30.0
+sherpa-onnx==2.0.3
+sherpa-onnx-core==2.0.3
+av==19.0.2
+numpy==1.26.4
