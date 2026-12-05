@@ -112,13 +112,28 @@
     </section>
 
     <section id="knowledge" hidden>
-      <h1>Знания</h1>
-      <p class="muted">Поиск по текстам, которые вы передали. Модель для поиска не нужна.</p>
-      <form class="row section" id="search-form">
-        <input class="field grow" id="search-q" placeholder="Тема или фраза" aria-label="Поиск">
-        <button class="btn primary" type="submit">Найти</button>
+      <div id="knowledge-list">
+        <h1>Моя энциклопедия</h1>
+        <p class="muted">Знания из материалов и ваших заметок: источник, связи и версии. Модель для поиска не нужна.</p>
+        <form class="section" id="search-form">
+          <input class="field full" id="search-q" placeholder="Найти изученное знание…" aria-label="Поиск" autocomplete="off">
+        </form>
+        <div class="row" id="knowledge-filters">
+          <button class="btn primary" type="button" data-kind="">Все</button>
+          <button class="btn" type="button" data-kind="method">Методы</button>
+          <button class="btn" type="button" data-kind="principle">Принципы</button>
+          <button class="btn" type="button" data-kind="concept">Понятия</button>
+          <button class="btn" type="button" data-kind="note">Заметки</button>
+        </div>
+        <p id="knowledge-status" class="muted section" role="status"></p>
+        <div id="hits"></div>
+      </div>
+      <div id="knowledge-detail" hidden></div>
+      <form class="composer" id="knowledge-ask">
+        <label class="grow" for="knowledge-q"><span class="muted">Поговорим?</span></label>
+        <input class="field grow" id="knowledge-q" placeholder="Спросить по этой теме" aria-label="Вопрос по знаниям">
+        <button class="btn primary" type="submit">Спросить</button>
       </form>
-      <div id="hits"></div>
     </section>
 
     <section id="notes" hidden>
@@ -133,13 +148,35 @@
     </section>
 
     <section id="skills" hidden>
-      <h1>Навыки</h1>
-      <p class="muted">Навыков пока нет. Они появятся после практики, которую можно проверить. Пустой список — не оценка «ноль».</p>
+      <div id="skill-list-wrap">
+        <h1>Освоенные компетенции</h1>
+        <p class="muted">Что получается применять, по урокам. «Освоено» — только после проверки.</p>
+        <p id="skill-status" class="muted section" role="status"></p>
+        <div id="skill-list"></div>
+        <div class="note section">Статус «Освоено» появляется только после практической проверки. Пустой список — не оценка «ноль».</div>
+      </div>
+      <div id="skill-detail" hidden></div>
+      <form class="composer" id="skill-ask">
+        <label class="grow" for="skill-q"><span class="muted">Поговорим?</span></label>
+        <input class="field grow" id="skill-q" placeholder="Спросить про навык" aria-label="Вопрос про навык">
+        <button class="btn primary" type="submit">Спросить</button>
+      </form>
     </section>
 
     <section id="development" hidden>
-      <h1>Развитие</h1>
-      <p class="muted">Проектов пока нет. Когда появится изменение, Ученик покажет его и подождёт вашего одобрения. Сам ничего не применяет.</p>
+      <div id="proposal-list-wrap">
+        <h1>Развитие среды</h1>
+        <p class="muted">Проекты по изученному. Без вашего одобрения ничего не применяется.</p>
+        <div id="progress-box" class="section"></div>
+        <p id="proposal-status" class="muted section" role="status"></p>
+        <div id="proposal-list"></div>
+      </div>
+      <div id="proposal-detail" hidden></div>
+      <form class="composer" id="proposal-ask">
+        <label class="grow" for="proposal-q"><span class="muted">Поговорим?</span></label>
+        <input class="field grow" id="proposal-q" placeholder="Спросить про проект" aria-label="Вопрос про проект">
+        <button class="btn primary" type="submit">Спросить</button>
+      </form>
     </section>
 
     <section id="connect" hidden>

@@ -5,6 +5,9 @@
 
 from __future__ import annotations
 
+from uchenik.kb.articles import list_articles, read_article
+from uchenik.kb.errors import KbError
+from uchenik.kb.proposals import list_proposals, read_proposal
 from uchenik.learn import import_directory
 from uchenik.settings import load_public
 from uchenik.store import connect, list_tasks, search
@@ -24,7 +27,10 @@ def handle(message: dict) -> dict:
             {
                 "tools": [
                     {"name": "uchenik_status", "description": "Состояние ядра без секретов.", "inputSchema": {"type": "object", "properties": {}}},
-                    {"name": "uchenik_search", "description": "Поиск по изученным текстам.", "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}},
+                    {"name": "uchenik_search", "description": "Поиск по изученным текстам и энциклопедии.", "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}},
+                    {"name": "uchenik_read", "description": "Открыть одну запись энциклопедии.", "inputSchema": {"type": "object", "properties": {"knowledge_id": {"type": "string"}, "version": {"type": "integer"}}, "required": ["knowledge_id"]}},
+                    {"name": "uchenik_list_proposals", "description": "Список проектов без права одобрять.", "inputSchema": {"type": "object", "properties": {}}},
+                    {"name": "uchenik_get_proposal", "description": "Один проект без права одобрять.", "inputSchema": {"type": "object", "properties": {"proposal_id": {"type": "string"}}, "required": ["proposal_id"]}},
                     {"name": "uchenik_submit_task", "description": "Принять папку текстов. Возвращает номер задачи.", "inputSchema": {"type": "object", "properties": {"directory": {"type": "string"}}, "required": ["directory"]}},
                 ]
             },
@@ -34,8 +40,9 @@ def handle(message: dict) -> dict:
         arguments = params.get("arguments") if isinstance(params.get("arguments"), dict) else {}
         try:
             payload = _call(name, arguments)
-        except (OSError, ValueError) as exc:
-            return _error(ident, exc.__class__.__name__)
+        except (OSError, ValueError, KbError) as exc:
+            message = exc.detail if isinstance(exc, KbError) else exc.__class__.__name__
+            return _error(ident, message)
         return _result(ident, {"content": [{"type": "text", "text": _text(payload)}], "isError": False})
     if method.startswith("notifications/"):
         return {}
@@ -54,10 +61,48 @@ def _call(name: str, arguments: dict) -> dict:
     if name == "uchenik_search":
         db = connect()
         try:
-            hits = search(db, str(arguments.get("query") or ""))
+            query = str(arguments.get("query") or "")
+            hits = search(db, query)
+            articles = list_articles(db, query, "", "", 8, None)["articles"]
         finally:
             db.close()
-        return {"model_called": False, "hits": hits}
+        compact = [
+            {"id": item["id"], "title": item["title"], "kind": item["kind_label"], "source": item["source_label"], "version": item["version"]}
+            for item in articles
+        ]
+        return {"model_called": False, "hits": hits, "articles": compact}
+    if name == "uchenik_read":
+        db = connect()
+        try:
+            version = arguments.get("version") or None
+            article = read_article(db, str(arguments.get("knowledge_id") or ""), version if isinstance(version, int) and version else None)
+        finally:
+            db.close()
+        return {
+            "model_called": False,
+            "id": article["id"],
+            "version": article["version"],
+            "title": article["title"],
+            "source": article["source_label"],
+            "body": article["body"],
+            "links": [{"id": item["id"], "title": item["title"], "kind": item["kind_label"]} for item in article["links"]],
+        }
+    if name == "uchenik_list_proposals":
+        db = connect()
+        try:
+            found = list_proposals(db, "", 20, 0)
+        finally:
+            db.close()
+        return {"model_called": False, "proposals": found["proposals"], "can_approve": False}
+    if name == "uchenik_get_proposal":
+        db = connect()
+        try:
+            proposal = read_proposal(db, str(arguments.get("proposal_id") or ""))
+        finally:
+            db.close()
+        proposal["model_called"] = False
+        proposal["can_approve"] = False
+        return proposal
     if name == "uchenik_submit_task":
         db = connect()
         try:
