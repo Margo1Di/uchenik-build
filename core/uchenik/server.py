@@ -17,6 +17,7 @@ from uchenik.learn import import_course, import_directory, import_files
 from uchenik.paths import ui_dir
 from uchenik.settings import load_public, save_settings
 from uchenik.store import connect, list_documents, list_tasks, list_turns, search
+from uchenik.telegram_read import clear_api, public_status, save_api
 
 HOST = "127.0.0.1"
 PORT = 8765
@@ -102,6 +103,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         if parsed.path == "/v1/connect":
             self._send(200, {"apps": list_apps(), "snippet": snippet()})
+            return
+        if parsed.path == "/v1/telegram":
+            self._send(200, public_status())
             return
         if parsed.path == "/v1/documents":
             db = connect()
@@ -199,6 +203,17 @@ class Handler(BaseHTTPRequestHandler):
         if parsed.path == "/v1/connect":
             app_id = str(payload.get("id") or "")
             result = undo_app(app_id) if payload.get("undo") else connect_app(app_id)
+            self._send(200, result)
+            return
+        if parsed.path == "/v1/telegram":
+            try:
+                if payload.get("clear"):
+                    result = clear_api()
+                else:
+                    result = save_api(str(payload.get("api_id") or ""), str(payload.get("api_hash") or ""))
+            except ValueError as exc:
+                self._send(400, {"error": str(exc)})
+                return
             self._send(200, result)
             return
         if parsed.path == "/v1/browser/course":

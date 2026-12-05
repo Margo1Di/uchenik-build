@@ -32,6 +32,7 @@
       <a href="#skills" data-go="skills">Навыки</a>
       <a href="#development" data-go="development">Развитие</a>
       <a href="#connect" data-go="connect">Нейросети</a>
+      <a href="#telegram" data-go="telegram">Telegram</a>
       <a href="#settings" data-go="settings">Настройки</a>
     </nav>
   </header>
@@ -142,6 +143,20 @@
       <textarea class="field full" id="connect-stdio" rows="8" readonly hidden></textarea>
       <textarea class="field full" id="connect-http" rows="5" readonly hidden></textarea>
       <p id="connect-status" class="section" role="status"></p>
+    </section>
+
+    <section id="telegram" hidden>
+      <h1>Telegram</h1>
+      <p class="muted">Ученик только читает выбранный канал и ничего туда не пишет. Личные переписки и группы не берутся. Свои данные приложения вводите здесь, не в чат.</p>
+      <form class="stack section" id="telegram-form" style="max-width:640px">
+        <label>Номер приложения<br><input class="field full" id="tg-id" inputmode="numeric" autocomplete="off"></label>
+        <label>Ключ приложения<br><input class="field full" id="tg-hash" type="password" autocomplete="off"></label>
+        <div class="row">
+          <button class="btn primary" type="submit">Сохранить</button>
+          <button class="btn" type="button" id="tg-clear">Удалить</button>
+        </div>
+      </form>
+      <p id="telegram-status" class="section" role="status"></p>
     </section>
 
     <section id="settings" hidden>

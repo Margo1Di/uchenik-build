@@ -8,6 +8,14 @@ use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_shell::ShellExt;
 
 fn install_russian_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
+    // На Mac первый пункт меню система оставляет за именем программы.
+    // «Файл» должен быть вторым, иначе он пропадает.
+    let application = Submenu::with_items(
+        app,
+        "Ученик",
+        true,
+        &[&PredefinedMenuItem::quit(app, Some("Завершить Ученик"))?],
+    )?;
     let file = Submenu::with_items(
         app,
         "Файл",
@@ -48,7 +56,7 @@ fn install_russian_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
     )?;
     let about = MenuItem::with_id(app, "about-uchenik", "Об Ученике", true, None::<&str>)?;
     let help = Submenu::with_items(app, "Справка", true, &[&about])?;
-    let menu = Menu::with_items(app, &[&file, &edit, &view, &window, &help])?;
+    let menu = Menu::with_items(app, &[&application, &file, &edit, &view, &window, &help])?;
     app.set_menu(menu)?;
     Ok(())
 }

@@ -1,4 +1,4 @@
-const pages = ["home", "learning", "chat", "knowledge", "notes", "skills", "development", "connect", "settings", "activity"];
+const pages = ["home", "learning", "chat", "knowledge", "notes", "skills", "development", "connect", "telegram", "settings", "activity"];
 
 function show(name) {
   pages.forEach((page) => {
@@ -11,6 +11,7 @@ function show(name) {
   if (name === "activity") loadTasks();
   if (name === "settings") loadSettings();
   if (name === "connect") loadConnect();
+  if (name === "telegram") loadTelegram();
   if (name === "home") loadContinue();
   if (name === "learning" || name === "notes") loadDocuments();
 }
@@ -281,6 +282,43 @@ document.getElementById("connect-copy").onclick = async () => {
   } catch (error) {
     box.textContent = "Не удалось скопировать. Откройте «Подробнее» у программы или попросите вставить текст из окна.";
   }
+};
+
+async function loadTelegram() {
+  const data = await api("/v1/telegram");
+  document.getElementById("telegram-status").textContent = data.api_set
+    ? "Данные приложения сохранены на этом компьютере. " + data.note
+    : data.note;
+}
+
+document.getElementById("telegram-form").onsubmit = async (event) => {
+  event.preventDefault();
+  const box = document.getElementById("telegram-status");
+  try {
+    const result = await api("/v1/telegram", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        api_id: document.getElementById("tg-id").value,
+        api_hash: document.getElementById("tg-hash").value,
+      }),
+    });
+    document.getElementById("tg-hash").value = "";
+    box.textContent = result.note;
+  } catch (error) {
+    box.textContent = error.message;
+  }
+};
+
+document.getElementById("tg-clear").onclick = async () => {
+  const result = await api("/v1/telegram", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ clear: true }),
+  });
+  document.getElementById("tg-id").value = "";
+  document.getElementById("tg-hash").value = "";
+  document.getElementById("telegram-status").textContent = result.note;
 };
 
 async function loadDocuments() {
