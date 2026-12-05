@@ -93,7 +93,14 @@ jobs:
           cp dist/uchenik-core.exe src-tauri/binaries/uchenik-core-x86_64-pc-windows-msvc.exe
           npm install --cache ~/.npm
           npx tauri icon src-tauri/icons/icon.png -o src-tauri/icons
+          # Секреты подписи на проверке ветки не обязательны: пустые переменные снимаются.
+          for name in WINDOWS_CERTIFICATE WINDOWS_CERTIFICATE_PASSWORD; do
+            if [ -z "${!name:-}" ]; then unset "$name" || true; fi
+          done
           npx tauri build --bundles nsis
+        env:
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
 
   package:
     if: github.repository == 'Margo1Di/uchenik-build' && github.ref == 'refs/heads/main'
@@ -178,16 +185,25 @@ jobs:
       - name: Make icons
         shell: bash
         run: npx tauri icon src-tauri/icons/icon.png -o src-tauri/icons
-      - name: Record signing readiness
+      - name: Build installer and sign only when secrets exist
         shell: bash
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
         run: |
           set -euo pipefail
-          # Сертификат не покупается. Скрипт пишет только да/нет и не печатает значения.
-          # Если позже в секретах появятся APPLE_* или WINDOWS_CERTIFICATE, Tauri подпишет сборку сам.
+          # Значения секретов не печатаются. Пустая переменная снимается, и сборка остаётся без подписи.
           python probes/signing-status.py > signing-status.json
-      - name: Build unsigned installer
-        shell: bash
-        run: npx tauri build --bundles ${{ matrix.bundles }}
+          for name in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID WINDOWS_CERTIFICATE WINDOWS_CERTIFICATE_PASSWORD; do
+            if [ -z "${!name:-}" ]; then unset "$name" || true; fi
+          done
+          npx tauri build --bundles ${{ matrix.bundles }}
       - name: Stage Latin installer name
         shell: bash
         run: |
@@ -223,6 +239,7 @@ jobs:
             app-window.png
             app-connect.png
             app-learning.png
+            app-knowledge.png
             app-settings.png
             window-list.txt
       - name: Upload installer

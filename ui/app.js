@@ -484,13 +484,20 @@ document.getElementById("note-form").onsubmit = async (event) => {
 };
 
 async function loadTasks() {
-  const data = await api("/v1/activity");
+  const [data, capture, documents] = await Promise.all([
+    api("/v1/activity"),
+    api("/v1/capture"),
+    api("/v1/documents"),
+  ]);
   const box = document.getElementById("tasks");
+  const materials = (documents.documents || []).length;
+  const frames = capture.saved || 0;
+  const intro = `<p class="muted">Материалов: ${materials}. Кадров урока: ${frames}. Текст с кадров не читался.</p>`;
   if (!data.tasks.length) {
-    box.innerHTML = `<p class="muted">Задач ещё не было.</p>`;
+    box.innerHTML = intro + `<p class="muted">Задач ещё не было.</p>`;
     return;
   }
-  box.innerHTML = data.tasks.map((task) => `
+  box.innerHTML = intro + data.tasks.map((task) => `
     <article class="item">
       <div class="grow">
         <h3>${escapeHtml(task.summary)}</h3>

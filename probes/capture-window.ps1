@@ -63,6 +63,7 @@ function Save-Page([string]$Page, [string]$FileName) {
 }
 Save-Page "connect" "app-connect.png"
 Save-Page "learning" "app-learning.png"
+Save-Page "knowledge" "app-knowledge.png"
 Save-Page "settings" "app-settings.png"
 Get-Process | Where-Object { $_.ProcessName -match "uchenik" } | Stop-Process -Force -ErrorAction SilentlyContinue
 exit 0

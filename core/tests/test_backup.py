@@ -23,18 +23,26 @@ class BackupTests(unittest.TestCase):
         db.close()
         key = data_dir() / "provider.key"
         key.write_text("secret-key", encoding="utf-8")
+        frames = data_dir() / "captures"
+        frames.mkdir()
+        (frames / "urok-1.png").write_bytes(b"\x89PNG-frame")
+        (frames / "telegram.api").write_text("not-a-frame", encoding="utf-8")
         made = create_backup()
         self.assertEqual(made["status"], "completed")
         names = list_backups()["backups"]
         self.assertIn(made["name"], names)
         data_dir().joinpath("uchenik.sqlite").write_bytes(b"replaced")
+        (data_dir() / "captures" / "urok-1.png").unlink()
         restored = restore_backup(made["name"])
         self.assertEqual(restored["status"], "completed")
         db = connect()
         note = db.execute("SELECT note FROM marker").fetchone()[0]
         db.close()
         self.assertEqual(note, "занятие-порог")
+        self.assertEqual((data_dir() / "captures" / "urok-1.png").read_bytes(), b"\x89PNG-frame")
         self.assertFalse((data_dir() / "backups" / "provider.key").exists())
+        copied = list((data_dir() / "backups").glob("uchenik-*-frames/*"))
+        self.assertEqual([path.name for path in copied], ["urok-1.png"])
         self.assertEqual(restore_backup("../provider.key")["status"], "failed")
 
 

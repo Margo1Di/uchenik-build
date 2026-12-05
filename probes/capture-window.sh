@@ -125,6 +125,7 @@ PY
 
 shot_page connect app-connect.png
 shot_page learning app-learning.png
+shot_page knowledge app-knowledge.png
 shot_page settings app-settings.png
 pkill -f uchenik-core || true
 osascript -e 'tell application "Ученик" to quit' >/dev/null 2>&1 || true
