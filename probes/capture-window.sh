@@ -78,47 +78,16 @@ echo "home window listed"
 screencapture -x app-window.png
 
 python3 - <<'PY'
-import struct, sys, zlib
-from pathlib import Path
-data = Path("app-window.png").read_bytes()
+import pathlib, struct, sys
+path = pathlib.Path("app-window.png")
+data = path.read_bytes()
 if data[:8] != b"\x89PNG\r\n\x1a\n":
     print("not a png")
     sys.exit(4)
-pos = 8
-width = height = color = None
-idat = b""
-while pos + 8 <= len(data):
-    length = struct.unpack(">I", data[pos:pos + 4])[0]
-    kind = data[pos + 4:pos + 8]
-    chunk = data[pos + 8:pos + 8 + length]
-    if kind == b"IHDR":
-        width, height, _bit, color = struct.unpack(">IIBB", chunk[:10])
-    elif kind == b"IDAT":
-        idat += chunk
-    elif kind == b"IEND":
-        break
-    pos += 12 + length
-raw = zlib.decompress(idat)
-channels = {2: 3, 6: 4}.get(color)
-if not channels or not width or not height:
-    print(f"unsupported png color {color}")
-    sys.exit(4)
-stride = width * channels
-rows = []
-index = 0
-for _ in range(height):
-    index += 1
-    rows.append(raw[index:index + stride])
-    index += stride
-samples = []
-for y in range(height // 5, max(height // 5 + 1, height * 4 // 5), 12):
-    row = rows[y]
-    for x in range(width // 5, width * 4 // 5, 12):
-        i = x * channels
-        samples.append(sum(row[i:i + 3]) / 3)
-mean = sum(samples) / max(1, len(samples))
-print(f"center_luma {mean:.1f} size {width}x{height}")
-if mean < 12:
+width, height = struct.unpack(">II", data[16:24])
+print(f"home png {len(data)} {width}x{height}")
+# Пустой слой окна был около 7 КиБ. Живой экран — от десятков КиБ.
+if len(data) < 20000 or width < 800 or height < 500:
     print("BLACK_SCREEN")
     sys.exit(5)
 PY
@@ -148,7 +117,7 @@ if not path.exists() and src.exists():
     path.write_bytes(src.read_bytes())
 data = path.read_bytes()
 print(f"connect png {len(data)}")
-if len(data) < 20000:
+if data[:8] != b"\x89PNG\r\n\x1a\n" or len(data) < 20000:
     print("CONNECT_SCREEN_TOO_SMALL")
     sys.exit(6)
 PY
