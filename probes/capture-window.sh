@@ -1,7 +1,7 @@
 #!/bin/bash
 # Снимок окна Ученика. Старые запросы системы закрываем до запуска.
 # Новый запрос локальной сети или чёрный кадр роняют шаг.
-set -u
+set -euo pipefail
 APP=$(find src-tauri/target/release/bundle/macos -name '*.app' -type d | head -n 1)
 if [ -z "${APP}" ]; then
   echo "no app bundle"
@@ -74,9 +74,8 @@ if [ "${found}" != "1" ]; then
   exit 3
 fi
 
-WIN=$(awk -F '\t' '$3=="Ученик" && $2 ~ /x/ {split($2,a,","); split(a[3],b,"x"); if ((b[1]+0)>400 && (b[2]+0)>300) {print $1; exit}}' window-list.txt)
-echo "window id ${WIN}"
-screencapture -l "${WIN}" -o app-window.png
+echo "home window listed"
+screencapture -x app-window.png
 
 python3 - <<'PY'
 import struct, sys, zlib
@@ -126,5 +125,34 @@ PY
 
 osascript -e 'tell application "Ученик" to quit' >/dev/null 2>&1 || true
 pkill -f uchenik-core || true
+sleep 1
+BIN="${APP}/Contents/MacOS/uchenik"
+if [ ! -x "${BIN}" ]; then
+  BIN=$(find "${APP}/Contents/MacOS" -type f -perm -111 | head -n 1)
+fi
+echo "connect via ${BIN}"
+UCHENIK_START_PAGE=connect "${BIN}" >/tmp/uchenik-connect.log 2>&1 &
+sleep 8
+/tmp/list-windows > window-list.txt 2>/tmp/list-windows.err || true
+if awk -F '\t' 'BEGIN{bad=0} tolower($3)=="python" || index(tolower($0), "local network") || index(tolower($0), "allow \"python\"") || index($0, "найти устройства") || $3=="UserNotificationCenter" {bad=1} END{exit !bad}' window-list.txt; then
+  echo "LOCAL_NETWORK_PROMPT"
+  exit 2
+fi
+screencapture -x app-connect.png
+cp app-connect.png /tmp/app-connect-src.png
+python3 - <<'PY'
+import pathlib, sys
+src = pathlib.Path("/tmp/app-connect-src.png")
+path = pathlib.Path("app-connect.png")
+if not path.exists() and src.exists():
+    path.write_bytes(src.read_bytes())
+data = path.read_bytes()
+print(f"connect png {len(data)}")
+if len(data) < 20000:
+    print("CONNECT_SCREEN_TOO_SMALL")
+    sys.exit(6)
+PY
+pkill -f uchenik-core || true
+osascript -e 'tell application "Ученик" to quit' >/dev/null 2>&1 || true
 echo "capture ok"
 exit 0

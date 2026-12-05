@@ -36,4 +36,15 @@ $out = Join-Path (Get-Location) "app-window.png"
 $bmp.Save($out, [System.Drawing.Imaging.ImageFormat]::Png)
 Write-Output "saved $out $($bounds.Width)x$($bounds.Height)"
 Get-Process | Where-Object { $_.ProcessName -match "uchenik" } | Stop-Process -Force -ErrorAction SilentlyContinue
+Start-Sleep -Seconds 1
+$env:UCHENIK_START_PAGE = "connect"
+Start-Process -FilePath $exe.FullName | Out-Null
+Start-Sleep -Seconds 8
+$bmp2 = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
+$graphics2 = [System.Drawing.Graphics]::FromImage($bmp2)
+$graphics2.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+$out2 = Join-Path (Get-Location) "app-connect.png"
+$bmp2.Save($out2, [System.Drawing.Imaging.ImageFormat]::Png)
+Write-Output "saved $out2"
+Get-Process | Where-Object { $_.ProcessName -match "uchenik" } | Stop-Process -Force -ErrorAction SilentlyContinue
 exit 0

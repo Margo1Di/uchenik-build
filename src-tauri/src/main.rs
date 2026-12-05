@@ -2,6 +2,7 @@ use std::net::TcpStream;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use tauri::Manager;
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_shell::ShellExt;
 
@@ -41,6 +42,24 @@ fn wait_for_core() -> bool {
     false
 }
 
+fn open_start_page(app: &tauri::App) {
+    let Ok(page) = std::env::var("UCHENIK_START_PAGE") else {
+        return;
+    };
+    if !matches!(
+        page.as_str(),
+        "home" | "connect" | "learning" | "notes" | "settings" | "activity" | "chat" | "knowledge" | "skills" | "development"
+    ) {
+        return;
+    }
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    if let Ok(url) = format!("http://127.0.0.1:8765/?page={page}").parse() {
+        let _ = window.navigate(url);
+    }
+}
+
 fn main() {
     #[cfg(target_os = "macos")]
     prefer_russian_menus();
@@ -57,6 +76,7 @@ fn main() {
                     eprintln!("Ядро не открыло порт 8765 за 8 секунд.");
                 }
             }
+            open_start_page(app);
             Ok(())
         })
         .run(tauri::generate_context!())

@@ -115,4 +115,5 @@ jobs:
             measure-source.json
             measure-frozen.json
             app-window.png
+            app-connect.png
             window-list.txt
