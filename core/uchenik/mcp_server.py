@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from mcp.server.fastmcp import FastMCP
 
+from uchenik.kb.articles import list_articles, read_article
+from uchenik.kb.proposals import list_proposals, read_proposal
 from uchenik.learn import import_directory
 from uchenik.store import connect, list_tasks, search
 from uchenik.settings import load_public
@@ -30,13 +32,63 @@ def uchenik_status() -> dict:
 
 @mcp.tool()
 def uchenik_search(query: str) -> dict:
-    """Найти изученные фрагменты. Модель не вызывается."""
+    """Найти изученные фрагменты и записи энциклопедии. Модель не вызывается."""
     db = connect()
     try:
         hits = search(db, query)
+        articles = list_articles(db, query, "", "", 8, None)["articles"]
     finally:
         db.close()
-    return {"model_called": False, "hits": hits}
+    compact = [
+        {"id": item["id"], "title": item["title"], "kind": item["kind_label"], "source": item["source_label"], "version": item["version"]}
+        for item in articles
+    ]
+    return {"model_called": False, "hits": hits, "articles": compact}
+
+
+@mcp.tool()
+def uchenik_read(knowledge_id: str, version: int = 0) -> dict:
+    """Открыть одну запись энциклопедии с источником и версией. Модель не вызывается."""
+    db = connect()
+    try:
+        article = read_article(db, knowledge_id, version or None)
+    finally:
+        db.close()
+    return {
+        "model_called": False,
+        "id": article["id"],
+        "version": article["version"],
+        "title": article["title"],
+        "source": article["source_label"],
+        "body": article["body"],
+        "uncertainty": article["uncertainty"],
+        "links": [{"id": item["id"], "title": item["title"], "kind": item["kind_label"]} for item in article["links"]],
+    }
+
+
+@mcp.tool()
+def uchenik_list_proposals() -> dict:
+    """Список проектов. Одобрить отсюда нельзя."""
+    db = connect()
+    try:
+        found = list_proposals(db, "", 20, 0)
+    finally:
+        db.close()
+    return {"model_called": False, "proposals": found["proposals"]}
+
+
+@mcp.tool()
+def uchenik_get_proposal(proposal_id: str) -> dict:
+    """Один проект: что изменится, откуда взялось, как откатить. Без одобрения."""
+    db = connect()
+    try:
+        proposal = read_proposal(db, proposal_id)
+    finally:
+        db.close()
+    proposal.pop("messages", None)
+    proposal["model_called"] = False
+    proposal["can_approve"] = False
+    return proposal
 
 
 @mcp.tool()

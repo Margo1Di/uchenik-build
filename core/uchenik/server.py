@@ -6,7 +6,7 @@ import socket
 import socketserver
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import urlparse
 
 from uchenik import __version__
 from uchenik.backup import create_backup, list_backups, restore_backup
@@ -18,7 +18,8 @@ from uchenik.dialogue import MODEL_CALLS, reply
 from uchenik.learn import import_course, import_directory, import_files
 from uchenik.paths import ui_dir
 from uchenik.settings import load_public, save_settings
-from uchenik.store import connect, list_documents, list_tasks, list_turns, search
+from uchenik.kb.http import handle_get, handle_post
+from uchenik.store import connect, list_documents, list_tasks, list_turns
 from uchenik.telegram_read import clear_api, public_status, save_api
 from uchenik.update_source import check_update, download_update
 
@@ -123,13 +124,7 @@ class Handler(BaseHTTPRequestHandler):
             finally:
                 db.close()
             return
-        if parsed.path == "/v1/knowledge":
-            query = parse_qs(parsed.query).get("q", [""])[0]
-            db = connect()
-            try:
-                self._send(200, {"hits": search(db, query), "model_called": False})
-            finally:
-                db.close()
+        if handle_get(self, parsed):
             return
         if parsed.path == "/v1/tasks":
             db = connect()
@@ -148,6 +143,8 @@ class Handler(BaseHTTPRequestHandler):
             payload = self._read_json()
         except (ValueError, UnicodeError, json.JSONDecodeError):
             self._send(400, {"error": "Не понял запрос."})
+            return
+        if handle_post(self, parsed, payload):
             return
         if parsed.path == "/v1/settings":
             try:

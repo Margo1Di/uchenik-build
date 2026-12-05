@@ -15,6 +15,9 @@ function show(name) {
   if (name === "home") loadContinue();
   if (name === "learning" || name === "notes") loadDocuments();
   if (name === "learning") loadCapture();
+  if (name === "knowledge") loadKnowledge();
+  if (name === "skills") loadSkills();
+  if (name === "development") loadDevelopment();
 }
 
 document.addEventListener("click", (event) => {
@@ -40,8 +43,26 @@ applyTheme(document.body.classList.contains("dark") ? "dark" : "light");
 async function api(path, options) {
   const response = await fetch(path, options);
   const data = await response.json();
-  if (!response.ok) throw new Error(data.error || "Ошибка");
+  if (!response.ok) {
+    const detail = typeof data.error === "string"
+      ? data.error
+      : (data.error && data.error.detail) || data.summary || "Ошибка";
+    const error = new Error(detail);
+    error.payload = data;
+    error.code = data.error && data.error.code;
+    throw error;
+  }
   return data;
+}
+
+function newKey() {
+  if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  bytes[6] = (bytes[6] & 15) | 64;
+  bytes[8] = (bytes[8] & 63) | 128;
+  const hex = [...bytes].map((item) => item.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
 function status(text) {
@@ -159,12 +180,35 @@ document.getElementById("chat-form").onsubmit = async (event) => {
   }
 };
 
-document.getElementById("search-form").onsubmit = async (event) => {
+document.getElementById("search-form").onsubmit = (event) => {
   event.preventDefault();
-  const query = document.getElementById("search-q").value.trim();
-  const data = await api("/v1/knowledge?q=" + encodeURIComponent(query));
-  renderHits(data.hits);
+  loadKnowledge();
 };
+
+document.getElementById("knowledge-filters").onclick = (event) => {
+  const button = event.target.closest("[data-kind]");
+  if (!button) return;
+  knowledgeState.kind = button.dataset.kind;
+  document.querySelectorAll("#knowledge-filters .btn").forEach((item) => {
+    item.classList.toggle("primary", item === button);
+  });
+  loadKnowledge();
+};
+
+["knowledge-ask", "skill-ask", "proposal-ask"].forEach((id) => {
+  document.getElementById(id).onsubmit = async (event) => {
+    event.preventDefault();
+    const input = event.target.querySelector("input");
+    const text = input.value.trim();
+    if (!text) return;
+    input.value = "";
+    try {
+      await ask(text);
+    } catch (error) {
+      status(error.message);
+    }
+  };
+});
 
 async function loadTurns() {
   const data = await api("/v1/dialogue");
@@ -188,11 +232,13 @@ function renderHits(hits) {
   }
   box.innerHTML = hits.map((hit) => `
     <article class="item">
+      <span class="icon" aria-hidden="true">▤</span>
       <div class="grow">
         <h3>${escapeHtml(hit.title)}</h3>
-        <small>${escapeHtml(hit.source)}</small>
-        <p>${escapeHtml(hit.snippet)}</p>
+        <small>${escapeHtml(hit.source_label || hit.source || "")}${hit.kind_label ? " · " + escapeHtml(hit.kind_label) : ""}</small>
+        <p>${escapeHtml(hit.lead || hit.snippet || "")}</p>
       </div>
+      ${hit.id ? `<button class="btn" type="button" data-article="${escapeHtml(hit.id)}">Открыть</button>` : ""}
     </article>`).join("");
 }
 
@@ -455,7 +501,533 @@ async function loadTasks() {
 }
 
 const MONTHS = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
-const STATUS = { completed: "готово", failed: "не вышло", running: "идёт", queued: "в очереди" };
+const STATUS = {
+  completed: "готово",
+  failed: "не вышло",
+  running: "идёт",
+  queued: "в очереди",
+  waiting_user: "ждёт вас",
+  blocked: "нужен инструмент",
+  cancelled: "отменено",
+};
+
+const knowledgeState = { kind: "", scroll: 0 };
+
+async function postJson(path, body, actor) {
+  const headers = {
+    "Content-Type": "application/json",
+    "Idempotency-Key": newKey(),
+  };
+  if (actor) headers["X-Uchenik-Actor"] = actor;
+  return api(path, { method: "POST", headers, body: JSON.stringify(body) });
+}
+
+async function loadKnowledge() {
+  const box = document.getElementById("knowledge-status");
+  const list = document.getElementById("knowledge-list");
+  const detail = document.getElementById("knowledge-detail");
+  list.hidden = false;
+  detail.hidden = true;
+  box.textContent = "Загружаю записи…";
+  const query = document.getElementById("search-q").value.trim();
+  const kind = knowledgeState.kind ? "&kind=" + encodeURIComponent(knowledgeState.kind) : "";
+  try {
+    const data = await api("/v1/knowledge?q=" + encodeURIComponent(query) + kind);
+    box.textContent = "";
+    const articles = (data.data && data.data.articles) || [];
+    if (!articles.length) {
+      document.getElementById("hits").innerHTML = query
+        ? `<p class="muted">Ничего не нашлось. Это честный пустой ответ, не догадка.</p>`
+        : `<div class="item"><div class="grow"><h3>Записей пока нет</h3><small>Передайте материалы на главной. Энциклопедия соберётся из них сама. Пусто — не оценка «ноль».</small></div></div>`;
+      return;
+    }
+    renderHits(articles);
+  } catch (error) {
+    box.textContent = error.message + " Можно повторить поиск.";
+  }
+}
+
+document.getElementById("hits").onclick = (event) => {
+  const button = event.target.closest("[data-article]");
+  if (!button) return;
+  openArticle(button.dataset.article);
+};
+
+async function openArticle(id) {
+  knowledgeState.scroll = window.scrollY;
+  const list = document.getElementById("knowledge-list");
+  const detail = document.getElementById("knowledge-detail");
+  list.hidden = true;
+  detail.hidden = false;
+  detail.innerHTML = `<p class="muted">Загружаю запись…</p>`;
+  try {
+    const data = await api("/v1/knowledge/" + encodeURIComponent(id));
+    detail.innerHTML = articleDetail(data.data);
+    bindArticle(data.data);
+  } catch (error) {
+    detail.innerHTML = `<button class="btn" type="button" id="knowledge-back">Назад</button><p class="warn">${escapeHtml(error.message)}</p>`;
+    document.getElementById("knowledge-back").onclick = closeArticle;
+  }
+}
+
+function closeArticle() {
+  document.getElementById("knowledge-detail").hidden = true;
+  document.getElementById("knowledge-list").hidden = false;
+  window.scrollTo(0, knowledgeState.scroll);
+}
+
+function articleDetail(item) {
+  const links = (item.links || []).map((link) =>
+    `<button class="btn" type="button" data-article="${escapeHtml(link.id)}">${escapeHtml(link.kind_label)}: ${escapeHtml(link.title)}</button>`
+  ).join(" ") || `<p class="muted">Связей с другими записями пока нет.</p>`;
+  const levels = [
+    `Источник: ${item.levels.source.title}`,
+    item.levels.competency ? `Навык: ${item.levels.competency.title}` : "Навык из этой записи не собран",
+    item.levels.proposal ? `Проект: ${item.levels.proposal.title}` : "Проекта по этой записи нет",
+  ];
+  const revision = item.revision_body
+    ? `<div class="note section"><small>Ваше уточнение, версия ${item.revision_version}</small><p class="plain">${escapeHtml(item.revision_body)}</p></div>`
+    : "";
+  return `
+    <button class="btn" type="button" id="knowledge-back">Назад</button>
+    <h1>${escapeHtml(item.title)}</h1>
+    <p class="muted">${escapeHtml(item.source_label)} · ${escapeHtml(item.kind_label)} · версия ${item.current_version}</p>
+    <p>${escapeHtml((item.significance_labels || []).join(" · "))}</p>
+    <p class="muted">${escapeHtml(item.uncertainty)}</p>
+    <p>${escapeHtml(item.trust_note)}</p>
+    <div class="panel section"><small>Как в материале</small><p class="plain">${escapeHtml(item.source_body || item.body)}</p></div>
+    ${revision}
+    <div class="section"><h2>Связи</h2><div class="row">${links}</div></div>
+    <div class="section"><h2>Пять уровней</h2><p>${levels.map(escapeHtml).join("<br>")}</p></div>
+    <form class="stack section" id="revise-form">
+      <label>Уточнить эту запись<br><textarea class="field full" id="revise-text" rows="3" placeholder="Как вы это понимаете"></textarea></label>
+      <button class="btn primary" type="submit">Сохранить уточнение</button>
+      <small>Текст материала останется. Уточнение — отдельная версия.</small>
+    </form>
+    <p id="article-status" class="section" role="status"></p>
+    <button class="btn" type="button" id="delete-article">Убрать из энциклопедии</button>
+  `;
+}
+
+function bindArticle(item) {
+  document.getElementById("knowledge-back").onclick = closeArticle;
+  document.getElementById("knowledge-detail").querySelectorAll("[data-article]").forEach((button) => {
+    button.onclick = () => openArticle(button.dataset.article);
+  });
+  document.getElementById("revise-form").onsubmit = async (event) => {
+    event.preventDefault();
+    const button = event.target.querySelector("button");
+    button.disabled = true;
+    const box = document.getElementById("article-status");
+    try {
+      await postJson("/v1/knowledge/" + item.id + "/revisions", {
+        expected_version: item.current_version,
+        body: document.getElementById("revise-text").value,
+      });
+      await openArticle(item.id);
+    } catch (error) {
+      box.textContent = error.message;
+      button.disabled = false;
+    }
+  };
+  document.getElementById("delete-article").onclick = async (event) => {
+    const button = event.target;
+    button.disabled = true;
+    const box = document.getElementById("article-status");
+    try {
+      await postJson("/v1/knowledge/" + item.id + "/delete", { expected_version: item.current_version });
+      box.textContent = "Запись скрыта.";
+      closeArticle();
+      loadKnowledge();
+    } catch (error) {
+      const confirmation = error.payload && error.payload.data && error.payload.data.confirmation;
+      if (!confirmation) {
+        box.textContent = error.message;
+        button.disabled = false;
+        return;
+      }
+      box.textContent = error.message;
+      button.disabled = false;
+      button.textContent = "Да, убрать";
+      button.onclick = async () => {
+        button.disabled = true;
+        try {
+          await postJson("/v1/knowledge/" + item.id + "/delete", {
+            expected_version: item.current_version,
+            confirmation,
+          });
+          closeArticle();
+          loadKnowledge();
+        } catch (second) {
+          box.textContent = second.message;
+          button.disabled = false;
+        }
+      };
+    }
+  };
+}
+
+async function loadSkills() {
+  const box = document.getElementById("skill-status");
+  document.getElementById("skill-list-wrap").hidden = false;
+  document.getElementById("skill-detail").hidden = true;
+  box.textContent = "Загружаю навыки…";
+  try {
+    const data = await api("/v1/competencies");
+    box.textContent = "";
+    const items = data.data.competencies || [];
+    const host = document.getElementById("skill-list");
+    if (!items.length) {
+      host.innerHTML = `<div class="item"><div class="grow"><h3>Навыков пока нет</h3><small>Они появляются из уроков, где метод изложен по шагам. Пустой список — не оценка «ноль».</small></div></div>`;
+      return;
+    }
+    const groups = new Map();
+    items.forEach((item) => {
+      const key = item.lesson || "Урок";
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(item);
+    });
+    host.innerHTML = [...groups.entries()].map(([lesson, group]) => `
+      <h2 class="section">${escapeHtml(lesson)}</h2>
+      ${group.map(skillCard).join("")}
+    `).join("");
+  } catch (error) {
+    box.textContent = error.message;
+  }
+}
+
+function skillCard(item) {
+  const action = item.status === "verified"
+    ? `<button class="btn primary" type="button" data-skill="${escapeHtml(item.id)}" data-act="apply">Применить</button>`
+    : `<button class="btn" type="button" data-skill="${escapeHtml(item.id)}" data-act="open">Подробнее</button>`;
+  return `<article class="item"><span class="icon" aria-hidden="true">◈</span><div class="grow"><h3>${escapeHtml(item.title)}</h3><small>${escapeHtml(item.status_label)}</small><p>${escapeHtml(item.why)}</p></div>${action}</article>`;
+}
+
+document.getElementById("skill-list").onclick = (event) => {
+  const button = event.target.closest("[data-skill]");
+  if (!button) return;
+  openSkill(button.dataset.skill, button.dataset.act === "apply");
+};
+
+async function openSkill(id, focusPractice) {
+  const detail = document.getElementById("skill-detail");
+  document.getElementById("skill-list-wrap").hidden = true;
+  detail.hidden = false;
+  detail.innerHTML = `<p class="muted">Загружаю навык…</p>`;
+  try {
+    const data = await api("/v1/competencies/" + encodeURIComponent(id));
+    detail.innerHTML = skillDetail(data.data);
+    bindSkill(data.data, focusPractice);
+  } catch (error) {
+    detail.innerHTML = `<button class="btn" type="button" id="skill-back">Назад</button><p class="warn">${escapeHtml(error.message)}</p>`;
+    document.getElementById("skill-back").onclick = () => loadSkills();
+  }
+}
+
+function skillDetail(item) {
+  const steps = (item.steps || []).map((step, index) => `<li>${escapeHtml(step)}</li>`).join("");
+  return `
+    <button class="btn" type="button" id="skill-back">Назад</button>
+    <h1>${escapeHtml(item.title)}</h1>
+    <p class="muted">${escapeHtml(item.lesson)} · ${escapeHtml(item.status_label)}</p>
+    <p>${escapeHtml(item.why)}</p>
+    <div class="panel section"><h2>Порядок из материала</h2><ol>${steps}</ol></div>
+    <div class="section"><h2>Доказательства</h2>${evidenceHtml(item.evidence)}</div>
+    <p class="muted">Черновик навыка сохранён на этом компьютере и в другие программы не установлен.</p>
+    <div class="row section">
+      <button class="btn primary" type="button" id="start-practice">Применить</button>
+    </div>
+    <div id="practice-box" class="section"></div>
+  `;
+}
+
+function evidenceHtml(evidence) {
+  if (!evidence || !evidence.length) return `<p class="muted">Проверок пока нет. Это не значит, что навык равен нулю.</p>`;
+  return evidence.map((item) => `<p>Проверка сохранена. Отправка не делалась.</p>`).join("");
+}
+
+function bindSkill(item) {
+  document.getElementById("skill-back").onclick = () => loadSkills();
+  document.getElementById("start-practice").onclick = async (event) => {
+    const button = event.target;
+    button.disabled = true;
+    const box = document.getElementById("practice-box");
+    box.innerHTML = `<p class="muted">Готовлю проверку…</p>`;
+    try {
+      const data = await postJson("/v1/practice", { competency_id: item.id, budget_id: "0", scope_id: "local" });
+      box.innerHTML = practicePreview(data);
+      const confirm = document.getElementById("confirm-practice");
+      if (confirm) {
+        confirm.onclick = async () => {
+          confirm.disabled = true;
+          try {
+            const done = await postJson("/v1/practice/" + data.data.id + "/confirm", {
+              nonce: data.data.confirmation,
+              expected_version: data.data.version,
+              scope_id: "local",
+              budget_id: "0",
+            });
+            box.innerHTML = practiceResult(done.data);
+            const again = document.getElementById("repeat-form");
+            if (again) again.onsubmit = (repeatEvent) => repeatPractice(repeatEvent, item.id, box);
+          } catch (error) {
+            box.insertAdjacentHTML("beforeend", `<p class="warn">${escapeHtml(error.message)}</p>`);
+            confirm.disabled = false;
+          }
+        };
+      }
+      const cancel = document.getElementById("cancel-practice");
+      if (cancel) {
+        cancel.onclick = async () => {
+          cancel.disabled = true;
+          await postJson("/v1/practice/" + data.data.id + "/cancel", { expected_version: data.data.version });
+          box.innerHTML = `<p>Проверка отменена. Ничего не запускалось.</p>`;
+        };
+      }
+    } catch (error) {
+      box.innerHTML = `<p class="warn">${escapeHtml(error.message)}</p>`;
+      button.disabled = false;
+    }
+  };
+}
+
+function practicePreview(data) {
+  const item = data.data;
+  if (item.status === "blocked") {
+    return `<div class="note"><p>${escapeHtml(item.summary)}</p><p>Изученное сохранено. Модель не вызывалась.</p></div>`;
+  }
+  const cards = (item.cards || []).map((card) => `<li>${escapeHtml(card.id)}: ${escapeHtml(card.title || "без заголовка")}</li>`).join("");
+  return `
+    <div class="panel stack">
+      <h2>Что произойдёт</h2>
+      <p>${escapeHtml(item.exercise)}</p>
+      <ul>${cards}</ul>
+      <div class="row">
+        <button class="btn primary" type="button" id="confirm-practice">Проверить на этом компьютере</button>
+        <button class="btn" type="button" id="cancel-practice">Не сейчас</button>
+      </div>
+    </div>`;
+}
+
+function practiceResult(item) {
+  const runs = (item.result && item.result.runs) || [];
+  const blocks = runs.map((run) => {
+    const lines = run.cards.map((card) => `<li>${escapeHtml(card.id)} — ${escapeHtml(card.status)}. ${card.checks.map((check) => escapeHtml(check.detail)).join("; ")}</li>`).join("");
+    const title = run.after_correction ? "После исправления все проверки заново" : "Первая проверка";
+    return `<h3>${title}</h3><ul>${lines}</ul>`;
+  }).join("");
+  return `<div class="panel stack">${blocks}<p>${escapeHtml(item.summary)}</p><p class="muted">Никуда не отправлено.</p>
+    <form id="repeat-form" class="stack">
+      <p>Если исправили карточку, повторите все проверки. Источник не дописывается.</p>
+      <input class="field" id="fix-id" placeholder="Буква карточки" aria-label="Буква карточки">
+      <input class="field" id="fix-title" placeholder="Новый заголовок" aria-label="Новый заголовок">
+      <input class="field" id="fix-thesis" placeholder="Один тезис" aria-label="Один тезис">
+      <button class="btn" type="submit">Повторить все проверки</button>
+    </form></div>`;
+}
+
+async function repeatPractice(event, competencyId, box) {
+  event.preventDefault();
+  const id = document.getElementById("fix-id").value.trim();
+  const title = document.getElementById("fix-title").value.trim();
+  const thesis = document.getElementById("fix-thesis").value.trim();
+  if (!id || !title || !thesis) return;
+  box.insertAdjacentHTML("beforeend", `<p class="muted">Готовлю повтор. Источник не дописываю.</p>`);
+  try {
+    const data = await postJson("/v1/practice", {
+      competency_id: competencyId,
+      budget_id: "0",
+      correction: { id, title, theses: [thesis] },
+    });
+    const done = await postJson("/v1/practice/" + data.data.id + "/confirm", {
+      nonce: data.data.confirmation,
+      expected_version: data.data.version,
+      scope_id: "local",
+      budget_id: "0",
+    });
+    box.innerHTML = practiceResult(done.data);
+  } catch (error) {
+    box.insertAdjacentHTML("beforeend", `<p class="warn">${escapeHtml(error.message)}</p>`);
+  }
+}
+
+async function loadDevelopment() {
+  const box = document.getElementById("proposal-status");
+  document.getElementById("proposal-list-wrap").hidden = false;
+  document.getElementById("proposal-detail").hidden = true;
+  box.textContent = "Загружаю проекты…";
+  try {
+    const data = await api("/v1/proposals");
+    box.textContent = "";
+    renderProgress(data.data.progress);
+    const items = data.data.proposals || [];
+    const host = document.getElementById("proposal-list");
+    if (!items.length) {
+      host.innerHTML = `<div class="item"><div class="grow"><h3>Проектов пока нет</h3><small>Когда в материале будет законченный метод, здесь появится черновик. Сам он ничего не меняет.</small></div></div>`;
+      return;
+    }
+    host.innerHTML = items.map((item) => `
+      <article class="item">
+        <div class="grow"><h3>${escapeHtml(item.title)}</h3><small>${escapeHtml(item.status_label)} · редакция ${item.version}</small><p>${escapeHtml(item.target)}</p></div>
+        <button class="btn" type="button" data-proposal="${escapeHtml(item.id)}">Изучить изменения</button>
+      </article>`).join("");
+  } catch (error) {
+    box.textContent = error.message;
+  }
+}
+
+function renderProgress(progress) {
+  const host = document.getElementById("progress-box");
+  if (!progress) {
+    host.innerHTML = "";
+    return;
+  }
+  const counts = progress.competencies || {};
+  const labels = [
+    ["theory", "Изучено"],
+    ["practice_ready", "Готово к практике"],
+    ["in_progress", "Осваивается"],
+    ["partial", "Частично"],
+    ["verified", "Освоено"],
+    ["not_confirmed", "Не подтверждено"],
+    ["blocked", "Нужен инструмент"],
+  ];
+  const parts = labels.filter(([key]) => counts[key]).map(([key, label]) => `${label}: ${counts[key]}`);
+  host.innerHTML = `<div class="panel"><h2>Как идёт освоение</h2><p>${parts.length ? escapeHtml(parts.join(" · ")) : "Записей по навыкам пока нет."}</p><p class="muted">${escapeHtml(progress.note || "")}</p></div>`;
+}
+
+document.getElementById("proposal-list").onclick = (event) => {
+  const button = event.target.closest("[data-proposal]");
+  if (!button) return;
+  openProposal(button.dataset.proposal);
+};
+
+async function openProposal(id) {
+  const detail = document.getElementById("proposal-detail");
+  document.getElementById("proposal-list-wrap").hidden = true;
+  detail.hidden = false;
+  detail.innerHTML = `<p class="muted">Загружаю проект…</p>`;
+  try {
+    const data = await api("/v1/proposals/" + encodeURIComponent(id));
+    detail.innerHTML = proposalDetail(data.data);
+    bindProposal(data.data);
+  } catch (error) {
+    detail.innerHTML = `<button class="btn" type="button" id="proposal-back">Назад</button><p class="warn">${escapeHtml(error.message)}</p>`;
+    document.getElementById("proposal-back").onclick = () => loadDevelopment();
+  }
+}
+
+function proposalDetail(item) {
+  const messages = (item.messages || []).map((message) => `<p>${escapeHtml(message)}</p>`).join("") || `<p class="muted">Обсуждения пока нет.</p>`;
+  const actions = item.status === "pending" ? `
+    <div class="row">
+      <button class="btn" type="button" id="proposal-discuss">Обсудить</button>
+      <button class="btn" type="button" id="proposal-defer">Отложить</button>
+      <button class="btn" type="button" id="proposal-reject">Отклонить</button>
+    </div>` : "";
+  return `
+    <button class="btn" type="button" id="proposal-back">Назад</button>
+    <div class="two">
+      <div class="panel stack">
+        <div class="row between"><small>РЕДАКЦИЯ ${item.version}</small><span class="tag">${escapeHtml(item.status_label)}</span></div>
+        <h2>${escapeHtml(item.title)}</h2>
+        <p>${escapeHtml(item.rationale)}</p>
+        <div class="divider"></div>
+        <h3>Что изменится</h3>
+        <pre class="plain">${escapeHtml(item.diff)}</pre>
+        ${actions}
+        <div id="discuss-box" hidden>
+          <textarea class="field full" id="discuss-text" rows="3" placeholder="Ваша реплика. Модель не вызывается."></textarea>
+          <button class="btn" type="button" id="discuss-send">Сохранить реплику</button>
+        </div>
+        <div class="section"><h3>Обсуждение</h3>${messages}</div>
+      </div>
+      <div class="panel stack">
+        <h2>Основания и проверка</h2>
+        <p><small>Источник</small><br>${(item.sources || []).map(escapeHtml).join("<br>")}</p>
+        <p><small>Стоимость</small><br>${escapeHtml(item.budget)}. ${escapeHtml(item.uncertainty)}</p>
+        <p><small>Проверка</small><br>${(item.tests || []).map(escapeHtml).join("<br>")}</p>
+        <p><small>Откат</small><br>${escapeHtml(item.rollback)}</p>
+        <div class="divider"></div>
+        ${item.status === "pending" ? `<button class="btn primary" type="button" id="proposal-approve">Рассмотреть одобрение</button><small>Одобрение относится к этой редакции и само ничего не применяет.</small>` : `<p>${escapeHtml(item.execution_summary || "Применения не было.")}</p>`}
+        <p id="proposal-action-status" role="status"></p>
+      </div>
+    </div>`;
+}
+
+function bindProposal(item) {
+  document.getElementById("proposal-back").onclick = () => loadDevelopment();
+  const box = document.getElementById("proposal-action-status");
+  const button = (id) => document.getElementById(id);
+  if (button("proposal-discuss")) {
+    button("proposal-discuss").onclick = () => {
+      document.getElementById("discuss-box").hidden = false;
+    };
+    button("discuss-send").onclick = async (event) => {
+      event.target.disabled = true;
+      try {
+        await postJson("/v1/proposals/" + item.id + "/discuss", {
+          expected_version: item.version,
+          message: document.getElementById("discuss-text").value,
+        });
+        openProposal(item.id);
+      } catch (error) {
+        box.textContent = error.message;
+        event.target.disabled = false;
+      }
+    };
+  }
+  if (button("proposal-defer")) {
+    button("proposal-defer").onclick = () => proposalMove(item, "defer", box);
+  }
+  if (button("proposal-reject")) {
+    button("proposal-reject").onclick = () => proposalMove(item, "reject", box);
+  }
+  if (button("proposal-approve")) {
+    button("proposal-approve").onclick = () => startApproval(item, box);
+  }
+}
+
+async function proposalMove(item, action, box) {
+  box.textContent = "Записываю решение…";
+  try {
+    await postJson("/v1/proposals/" + item.id + "/" + action, { expected_version: item.version });
+    openProposal(item.id);
+  } catch (error) {
+    box.textContent = error.message;
+  }
+}
+
+async function startApproval(item, box) {
+  box.textContent = "Готовлю подтверждение этой редакции…";
+  try {
+    const challenge = await postJson("/v1/human-approval/challenge", {
+      proposal_id: item.id,
+      version: item.version,
+      digest: item.digest,
+    });
+    const token = challenge.data;
+    box.innerHTML = `<p>Одобряется только эта редакция. Сверка ${escapeHtml(token.digest.slice(0, 12))}. После подтверждения файлы не изменятся: применить проект отсюда нельзя.</p><button class="btn primary" type="button" id="approval-confirm">Подтвердить эту редакцию</button>`;
+    document.getElementById("approval-confirm").onclick = async (event) => {
+      event.target.disabled = true;
+      try {
+        await postJson("/v1/human-approval/confirm", {
+          challenge_id: token.challenge_id,
+          nonce: token.nonce,
+          version: token.version,
+          digest: token.digest,
+          scope_id: "local",
+          budget_id: "0",
+        });
+        openProposal(item.id);
+      } catch (error) {
+        box.textContent = error.message;
+      }
+    };
+  } catch (error) {
+    box.textContent = error.message;
+  }
+}
 
 function formatWhen(value) {
   const date = new Date(value);

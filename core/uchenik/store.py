@@ -47,6 +47,9 @@ def connect() -> sqlite3.Connection:
         );
         """
     )
+    from uchenik.kb.schema import ensure
+
+    ensure(db)
     return db
 
 
