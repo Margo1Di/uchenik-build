@@ -114,7 +114,7 @@ def is_user_only(path: Path) -> bool:
     user = (os.environ.get("USERNAME") or "").lower()
     code, output = _icacls(path)
     lowered = output.lower()
-    if code == 0 and user and user in lowered and "everyone" not in lowered and "authenticated users" not in lowered:
+    if code == 0 and user and user in lowered and "everyone" not in lowered:
         return True
     try:
         return _dacl_is_current_user(path)
@@ -170,13 +170,23 @@ def _seal(payload: bytes) -> tuple[bytes, bool]:
     if sys.platform != "win32":
         return payload, False
     try:
-        return SEAL_PREFIX + _dpapi_encrypt(payload), True
-    except (OSError, OverflowError, TypeError, ValueError):
+        blob = _dpapi_encrypt(payload)
+        opened = _bytes(_dpapi_decrypt(blob))
+        if opened != payload:
+            return payload, False
+        return SEAL_PREFIX + _bytes(blob), True
+    except Exception:
         return payload, False
-    except Exception as exc:
-        if exc.__class__.__name__ != "ArgumentError":
-            raise
-        return payload, False
+
+
+def _bytes(value) -> bytes:
+    if isinstance(value, bytes):
+        return value
+    if isinstance(value, bytearray):
+        return bytes(value)
+    if isinstance(value, str):
+        return value.encode("latin1")
+    return bytes(value)
 
 
 def _open_seal(blob: bytes) -> bytes:
@@ -205,9 +215,9 @@ def _dpapi(data: bytes, *, protect: bool) -> bytes:
             blob = win32crypt.CryptProtectData(data, None, None, None, None, 0x01)
             if not blob:
                 raise OSError("DPAPI")
-            return bytes(blob)
+            return _bytes(blob)
         _description, plain = win32crypt.CryptUnprotectData(data, None, None, None, 0x01)
-        return bytes(plain)
+        return _bytes(plain)
     return _dpapi_ctypes(data, protect=protect)
 
 
