@@ -231,6 +231,44 @@ document.getElementById("settings-form").onsubmit = async (event) => {
   }
 };
 
+document.getElementById("backup-create").onclick = async () => {
+  const box = document.getElementById("backup-status");
+  try {
+    const result = await api("/v1/backup", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+    box.textContent = result.summary;
+  } catch (error) {
+    box.textContent = error.message;
+  }
+};
+document.getElementById("backup-restore").onclick = async () => {
+  const box = document.getElementById("backup-status");
+  try {
+    const listed = await api("/v1/backup");
+    const name = (listed.backups || []).slice(-1)[0];
+    if (!name) {
+      box.textContent = "Копий ещё нет.";
+      return;
+    }
+    const result = await api("/v1/backup", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ restore: true, name }),
+    });
+    box.textContent = result.summary;
+  } catch (error) {
+    box.textContent = error.message;
+  }
+};
+document.getElementById("update-check").onclick = async () => {
+  const box = document.getElementById("backup-status");
+  try {
+    const result = await api("/v1/backup", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ check: true }) });
+    box.textContent = result.summary;
+  } catch (error) {
+    box.textContent = error.message;
+  }
+};
+
 document.getElementById("clear-key").onclick = async () => {
   await api("/v1/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ clear_key: true }) });
   await loadSettings();

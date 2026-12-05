@@ -1,0 +1,42 @@
+from __future__ import annotations
+
+import os
+import tempfile
+import unittest
+
+os.environ["UCHENIK_HOME"] = tempfile.mkdtemp(prefix="uchenik-bak-")
+
+from uchenik.backup import create_backup, list_backups, restore_backup  # noqa: E402
+from uchenik.paths import data_dir  # noqa: E402
+from uchenik.store import connect  # noqa: E402
+
+
+class BackupTests(unittest.TestCase):
+    def setUp(self):
+        os.environ["UCHENIK_HOME"] = tempfile.mkdtemp(prefix="uchenik-bak-case-")
+
+    def test_backup_roundtrip_does_not_copy_keys(self):
+        db = connect()
+        db.execute("CREATE TABLE IF NOT EXISTS marker(note TEXT)")
+        db.execute("INSERT INTO marker(note) VALUES ('занятие-порог')")
+        db.commit()
+        db.close()
+        key = data_dir() / "provider.key"
+        key.write_text("secret-key", encoding="utf-8")
+        made = create_backup()
+        self.assertEqual(made["status"], "completed")
+        names = list_backups()["backups"]
+        self.assertIn(made["name"], names)
+        data_dir().joinpath("uchenik.sqlite").write_bytes(b"replaced")
+        restored = restore_backup(made["name"])
+        self.assertEqual(restored["status"], "completed")
+        db = connect()
+        note = db.execute("SELECT note FROM marker").fetchone()[0]
+        db.close()
+        self.assertEqual(note, "занятие-порог")
+        self.assertFalse((data_dir() / "backups" / "provider.key").exists())
+        self.assertEqual(restore_backup("../provider.key")["status"], "failed")
+
+
+if __name__ == "__main__":
+    unittest.main()

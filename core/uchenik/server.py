@@ -9,6 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 from uchenik import __version__
+from uchenik.backup import check_update, create_backup, list_backups, restore_backup
 from uchenik.browser import open_course, read_course, read_open_page
 from uchenik.capture import capture_once, start_recording, status as capture_status, stop_recording
 from uchenik.connect import connect_app, list_apps, snippet, undo_app
@@ -110,6 +111,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         if parsed.path == "/v1/capture":
             self._send(200, capture_status())
+            return
+        if parsed.path == "/v1/backup":
+            self._send(200, list_backups())
             return
         if parsed.path == "/v1/documents":
             db = connect()
@@ -219,6 +223,15 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(400, {"error": str(exc)})
                 return
             self._send(200, result)
+            return
+        if parsed.path == "/v1/backup":
+            if payload.get("restore"):
+                self._send(200, restore_backup(str(payload.get("name") or "")))
+                return
+            if payload.get("check"):
+                self._send(200, check_update())
+                return
+            self._send(200, create_backup())
             return
         if parsed.path == "/v1/capture":
             if payload.get("stop"):
