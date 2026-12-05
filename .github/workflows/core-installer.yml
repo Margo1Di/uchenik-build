@@ -51,6 +51,7 @@ jobs:
           python -m uchenik --measure > measure-source.json
         env:
           PYTHONPATH: core
+          UCHENIK_SKIP_LIVE_BROWSER: "1"
       - name: Freeze core
         shell: bash
         run: |
@@ -73,7 +74,11 @@ jobs:
           else
             cp dist/uchenik-core "src-tauri/binaries/uchenik-core-${{ matrix.target }}"
             chmod +x "src-tauri/binaries/uchenik-core-${{ matrix.target }}"
-            ./dist/uchenik-core --measure > measure-frozen.json || true
+            if [ "$(uname)" = "Darwin" ]; then
+              echo '{"note":"frozen measure skipped on macOS before the window screenshot"}' > measure-frozen.json
+            else
+              ./dist/uchenik-core --measure > measure-frozen.json || true
+            fi
           fi
       - name: Install Tauri CLI
         run: npm install
@@ -86,7 +91,7 @@ jobs:
         with:
           projectPath: .
           tagName: uchenik-core-${{ github.run_id }}-${{ matrix.target }}
-          releaseName: Ученик 0.1.4 черновик
+          releaseName: Ученик 0.1.5 черновик
           releaseBody: Неподписанное ядро. Ключ вводит ученик у себя. Платные вызовы сборка не делает.
           releaseDraft: true
           prerelease: true

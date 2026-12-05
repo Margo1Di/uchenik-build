@@ -31,6 +31,7 @@
       <a href="#notes" data-go="notes">Заметки</a>
       <a href="#skills" data-go="skills">Навыки</a>
       <a href="#development" data-go="development">Развитие</a>
+      <a href="#connect" data-go="connect">Нейросети</a>
       <a href="#settings" data-go="settings">Настройки</a>
     </nav>
   </header>
@@ -130,6 +131,18 @@
       <p class="muted">Проектов пока нет. Когда появится изменение, Ученик покажет его и подождёт вашего одобрения. Сам ничего не применяет.</p>
     </section>
 
+    <section id="connect" hidden>
+      <h1>Подключить к нейросети</h1>
+      <p class="muted">Один и тот же Ученик и одна база. Кнопка пишет известный файл настройки и сначала сохраняет его копию. Чужой адрес не используется.</p>
+      <div id="connect-apps" class="section"></div>
+      <h2>Скопировать настройку</h2>
+      <p class="muted" id="connect-note"></p>
+      <label>stdio<br><textarea class="field full" id="connect-stdio" rows="8" readonly></textarea></label>
+      <label class="section">Локальный HTTP, только 127.0.0.1<br><textarea class="field full" id="connect-http" rows="5" readonly></textarea></label>
+      <button class="btn" type="button" id="connect-copy">Скопировать stdio</button>
+      <p id="connect-status" class="section" role="status"></p>
+    </section>
+
     <section id="settings" hidden>
       <h1>Настройки</h1>
       <p class="muted">Ключ остаётся на этом компьютере и не попадает в журнал. Баланс ядро не запрашивает.</p>
@@ -140,6 +153,7 @@
         <div class="row">
           <button class="btn primary" type="submit">Сохранить</button>
           <button class="btn" type="button" id="clear-key">Удалить ключ</button>
+          <button class="btn" type="button" data-go="connect">Подключить к нейросети</button>
         </div>
       </form>
       <p id="settings-status" class="section" role="status"></p>
@@ -151,7 +165,7 @@
       <div id="tasks" class="section"></div>
     </section>
   </main>
-  <footer>Ученик · ядро 0.1.4 · тема переключается в шапке</footer>
+  <footer>Ученик · ядро 0.1.5 · тема переключается в шапке</footer>
   <script src="app.js"></script>
 </body>
 </html>

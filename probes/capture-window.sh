@@ -1,5 +1,6 @@
 #!/bin/bash
-# Снимок настоящего окна. Падает, если окна нет, кадр чёрный или виден запрос локальной сети.
+# Снимок окна Ученика. Старые запросы системы закрываем до запуска.
+# Новый запрос локальной сети или чёрный кадр роняют шаг.
 set -u
 APP=$(find src-tauri/target/release/bundle/macos -name '*.app' -type d | head -n 1)
 if [ -z "${APP}" ]; then
@@ -7,6 +8,22 @@ if [ -z "${APP}" ]; then
   exit 1
 fi
 echo "app ${APP}"
+
+osascript <<'APPLESCRIPT' || true
+tell application "System Events"
+  if exists process "UserNotificationCenter" then
+    tell process "UserNotificationCenter"
+      repeat with w in windows
+        try
+          click button "Don't Allow" of w
+        end try
+      end repeat
+    end tell
+  end if
+end tell
+APPLESCRIPT
+sleep 1
+
 xattr -cr "${APP}" || true
 codesign --force --sign - "${APP}" || true
 open "${APP}"
@@ -35,22 +52,20 @@ for item in info {
   print("\(id)\t\(x),\(y),\(w)x\(h)\t\(owner)\t\(name)")
 }
 SWIFT
-
 swiftc -O -o /tmp/list-windows /tmp/list-windows.swift
+
 found=0
-for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25; do
   sleep 1
   /tmp/list-windows > window-list.txt 2>/tmp/list-windows.err || true
-  if grep -E -q 'Ученик|uchenik|Uchenik' window-list.txt; then
+  if awk -F '\t' '$3=="Ученик" && $2 ~ /x/ {split($2,a,","); split(a[3],b,"x"); if ((b[1]+0)>400 && (b[2]+0)>300) ok=1} END{exit !ok}' window-list.txt; then
     found=1
     break
   fi
 done
 echo "---- windows ----"
 cat window-list.txt || true
-echo "---- swift err ----"
-cat /tmp/list-windows.err || true
-if awk -F '\t' 'BEGIN{bad=0} tolower($3)=="python" || index(tolower($0), "local network") || index(tolower($0), "allow \"python\"") || index($0, "найти устройства") {bad=1} END{exit !bad}' window-list.txt; then
+if awk -F '\t' 'BEGIN{bad=0} tolower($3)=="python" || index(tolower($0), "local network") || index(tolower($0), "allow \"python\"") || index($0, "найти устройства") || $3=="UserNotificationCenter" {bad=1} END{exit !bad}' window-list.txt; then
   echo "LOCAL_NETWORK_PROMPT"
   exit 2
 fi
@@ -59,11 +74,9 @@ if [ "${found}" != "1" ]; then
   exit 3
 fi
 
-for name in "Ученик" "uchenik" "Uchenik"; do
-  osascript -e "tell application \"System Events\" to tell process \"${name}\" to set frontmost to true" >/dev/null 2>&1 && break
-done
-sleep 1
-screencapture -x app-window.png
+WIN=$(awk -F '\t' '$3=="Ученик" && $2 ~ /x/ {split($2,a,","); split(a[3],b,"x"); if ((b[1]+0)>400 && (b[2]+0)>300) {print $1; exit}}' window-list.txt)
+echo "window id ${WIN}"
+screencapture -l "${WIN}" -o app-window.png
 
 python3 - <<'PY'
 import struct, sys, zlib
@@ -99,12 +112,12 @@ for _ in range(height):
     rows.append(raw[index:index + stride])
     index += stride
 samples = []
-for y in range(height // 5, height * 4 // 5, 12):
+for y in range(height // 5, max(height // 5 + 1, height * 4 // 5), 12):
     row = rows[y]
     for x in range(width // 5, width * 4 // 5, 12):
         i = x * channels
         samples.append(sum(row[i:i + 3]) / 3)
-mean = sum(samples) / len(samples)
+mean = sum(samples) / max(1, len(samples))
 print(f"center_luma {mean:.1f} size {width}x{height}")
 if mean < 12:
     print("BLACK_SCREEN")

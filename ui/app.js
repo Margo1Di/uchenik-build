@@ -1,4 +1,4 @@
-const pages = ["home", "learning", "chat", "knowledge", "notes", "skills", "development", "settings", "activity"];
+const pages = ["home", "learning", "chat", "knowledge", "notes", "skills", "development", "connect", "settings", "activity"];
 
 function show(name) {
   pages.forEach((page) => {
@@ -10,6 +10,7 @@ function show(name) {
   if (name === "chat") loadTurns();
   if (name === "activity") loadTasks();
   if (name === "settings") loadSettings();
+  if (name === "connect") loadConnect();
   if (name === "home") loadContinue();
   if (name === "learning" || name === "notes") loadDocuments();
 }
@@ -231,6 +232,53 @@ document.getElementById("settings-form").onsubmit = async (event) => {
 document.getElementById("clear-key").onclick = async () => {
   await api("/v1/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ clear_key: true }) });
   await loadSettings();
+};
+
+async function loadConnect() {
+  const data = await api("/v1/connect");
+  document.getElementById("connect-stdio").value = data.snippet.stdio;
+  document.getElementById("connect-http").value = data.snippet.http;
+  document.getElementById("connect-note").textContent = data.snippet.note;
+  const box = document.getElementById("connect-apps");
+  box.innerHTML = data.apps.map((app) => {
+    const state = !app.installed ? "не найдено" : app.connected ? "подключено" : "найдено";
+    const button = app.can_write
+      ? `<button class="btn" type="button" data-connect="${escapeHtml(app.id)}">${app.connected ? "Обновить" : "Подключить"}</button>`
+      : "";
+    const undo = app.connected && app.can_write
+      ? `<button class="btn" type="button" data-undo="${escapeHtml(app.id)}">Вернуть</button>`
+      : "";
+    return `<article class="item"><div class="grow"><h3>${escapeHtml(app.title)}</h3><small>${state}</small><p>${escapeHtml(app.note)}</p></div><div class="row">${button}${undo}</div></article>`;
+  }).join("");
+}
+
+document.getElementById("connect-apps").onclick = async (event) => {
+  const connect = event.target.closest("[data-connect]");
+  const undo = event.target.closest("[data-undo]");
+  const id = (connect || undo || {}).dataset ? (connect ? connect.dataset.connect : undo.dataset.undo) : "";
+  if (!id) return;
+  const box = document.getElementById("connect-status");
+  try {
+    const result = await api("/v1/connect", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(undo ? { id, undo: true } : { id }),
+    });
+    box.textContent = result.summary;
+    loadConnect();
+  } catch (error) {
+    box.textContent = error.message;
+  }
+};
+
+document.getElementById("connect-copy").onclick = async () => {
+  const text = document.getElementById("connect-stdio").value;
+  try {
+    await navigator.clipboard.writeText(text);
+    document.getElementById("connect-status").textContent = "Настройка stdio скопирована.";
+  } catch (error) {
+    document.getElementById("connect-status").textContent = "Не удалось скопировать. Выделите текст вручную.";
+  }
 };
 
 async function loadDocuments() {

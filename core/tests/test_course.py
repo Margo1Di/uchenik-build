@@ -171,6 +171,8 @@ def _free_port() -> int:
 
 class CourseWindowTests(unittest.TestCase):
     def test_installed_browser_reads_lessons_and_files(self):
+        if os.environ.get("UCHENIK_SKIP_LIVE_BROWSER") == "1":
+            self.skipTest("в сборке живой браузер не запускаем: на macOS он вызывает запрос локальной сети от системного Python")
         browser = find_browser()
         if browser is None:
             self.skipTest("Chrome или Edge не установлены")

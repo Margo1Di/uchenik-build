@@ -10,6 +10,8 @@ from urllib.parse import parse_qs, urlparse
 
 from uchenik import __version__
 from uchenik.browser import open_course, read_course, read_open_page
+from uchenik.connect import connect_app, list_apps, snippet, undo_app
+from uchenik.mcp_http import handle as mcp_http
 from uchenik.dialogue import MODEL_CALLS, reply
 from uchenik.learn import import_course, import_directory, import_files
 from uchenik.paths import ui_dir
@@ -97,6 +99,9 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(200, {"turns": list_turns(db)})
             finally:
                 db.close()
+            return
+        if parsed.path == "/v1/connect":
+            self._send(200, {"apps": list_apps(), "snippet": snippet()})
             return
         if parsed.path == "/v1/documents":
             db = connect()
@@ -187,6 +192,14 @@ class Handler(BaseHTTPRequestHandler):
             found["task_id"] = imported["task_id"]
             found["summary"] = imported["summary"]
             self._send(200, found)
+            return
+        if parsed.path == "/mcp":
+            self._send(200, mcp_http(payload))
+            return
+        if parsed.path == "/v1/connect":
+            app_id = str(payload.get("id") or "")
+            result = undo_app(app_id) if payload.get("undo") else connect_app(app_id)
+            self._send(200, result)
             return
         if parsed.path == "/v1/browser/course":
             found = read_course()
