@@ -6,7 +6,7 @@ import unittest
 
 os.environ["UCHENIK_HOME"] = tempfile.mkdtemp(prefix="uchenik-bak-")
 
-from uchenik.backup import create_backup, list_backups, restore_backup  # noqa: E402
+from uchenik.backup import create_backup, list_backups, restore_backup, version_from_tag  # noqa: E402
 from uchenik.paths import data_dir  # noqa: E402
 from uchenik.store import connect  # noqa: E402
 
@@ -36,6 +36,11 @@ class BackupTests(unittest.TestCase):
         self.assertEqual(note, "занятие-порог")
         self.assertFalse((data_dir() / "backups" / "provider.key").exists())
         self.assertEqual(restore_backup("../provider.key")["status"], "failed")
+
+    def test_release_tag_keeps_the_version_number(self):
+        self.assertEqual(version_from_tag("uchenik-v0.1.6-47573630256"), "0.1.6")
+        self.assertEqual(version_from_tag("uchenik-v0.1.6"), "0.1.6")
+        self.assertEqual(version_from_tag("uchenik-0.1.5"), "")
 
 
 if __name__ == "__main__":

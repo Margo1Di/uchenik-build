@@ -48,6 +48,13 @@ def restore_backup(name: str) -> dict:
     return {"status": "completed", "summary": f"Занятия восстановлены из {name}."}
 
 
+def version_from_tag(tag: str) -> str:
+    prefix = "uchenik-v"
+    if not tag.startswith(prefix):
+        return ""
+    return tag[len(prefix):].split("-", 1)[0]
+
+
 def check_update() -> dict:
     """Смотрит опубликованные выпуски. Черновики и закрытый репозиторий отсюда не видны."""
     current = __version__
@@ -73,9 +80,9 @@ def check_update() -> dict:
         for item in found:
             if not isinstance(item, dict) or item.get("draft"):
                 continue
-            tag = str(item.get("tag_name") or "")
-            if tag.startswith("uchenik-v"):
-                versions.append(tag.split("-")[1] if "-" in tag[9:] else tag)
+            version = version_from_tag(str(item.get("tag_name") or ""))
+            if version:
+                versions.append(version)
     if not versions:
         return {"status": "completed", "summary": f"Сейчас {current}. Опубликованной более новой версии не видно.", "current": current}
     newest = versions[0]
