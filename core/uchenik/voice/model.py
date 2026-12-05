@@ -146,11 +146,14 @@ def extract_model(payload: bytes, folder: Path) -> None:
         for member in archive.getmembers():
             if member.issym() or member.islnk() or member.isdev():
                 raise VoiceError("Файл распознавания скачался с ошибкой. Попробуйте ещё раз.")
-            relative = _safe_relative(member.name)
-            if relative is None:
+            pure = Path(member.name)
+            if pure.is_absolute() or ".." in pure.parts:
                 raise VoiceError("Файл распознавания скачался с ошибкой. Попробуйте ещё раз.")
             if member.isdir():
                 continue
+            relative = _safe_relative(member.name)
+            if relative is None:
+                raise VoiceError("Файл распознавания скачался с ошибкой. Попробуйте ещё раз.")
             if not member.isfile():
                 raise VoiceError("Файл распознавания скачался с ошибкой. Попробуйте ещё раз.")
             if member.size > MAX_MEMBER_BYTES or member.size < 0:

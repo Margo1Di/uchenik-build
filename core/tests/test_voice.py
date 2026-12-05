@@ -477,6 +477,23 @@ class VoiceTests(unittest.TestCase):
             server.shutdown()
             server.server_close()
 
+    def test_extract_skips_root_folder(self):
+        from uchenik.voice.model import MODEL_NAME, extract_model
+
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w") as archive:
+            root = tarfile.TarInfo(MODEL_NAME)
+            root.type = tarfile.DIRTYPE
+            root.mode = 0o755
+            archive.addfile(root)
+            raw = b"hello"
+            leaf = tarfile.TarInfo(f"{MODEL_NAME}/tokens.txt")
+            leaf.size = len(raw)
+            archive.addfile(leaf, io.BytesIO(raw))
+        folder = self.home / "extracted-root"
+        extract_model(buf.getvalue(), folder)
+        self.assertEqual((folder / "tokens.txt").read_bytes(), b"hello")
+
     def test_download_reports_progress_and_falls_back(self):
         from uchenik.voice.model import ARCHIVE_BYTES, download_state, ensure_model, progress_text
 

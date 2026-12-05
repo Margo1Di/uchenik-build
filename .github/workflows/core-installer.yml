@@ -112,7 +112,7 @@ jobs:
             cat "$msys_home/models/download.json" || true
             exit "$fetch_code"
           fi
-          wav="$msys_home/models/sherpa-onnx-streaming-zipformer-small-ru-vosk-int8-2025-08-16/test_wavs/0.wav"
+          wav="${GITHUB_WORKSPACE}/core/tests/fixtures/ru-short.wav"
           test -f "$wav"
           if command -v cygpath >/dev/null; then
             wav_arg="$(cygpath -w "$wav")"
