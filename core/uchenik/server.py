@@ -10,6 +10,7 @@ from urllib.parse import parse_qs, urlparse
 
 from uchenik import __version__
 from uchenik.browser import open_course, read_course, read_open_page
+from uchenik.capture import capture_once, start_recording, status as capture_status, stop_recording
 from uchenik.connect import connect_app, list_apps, snippet, undo_app
 from uchenik.mcp_http import handle as mcp_http
 from uchenik.dialogue import MODEL_CALLS, reply
@@ -106,6 +107,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         if parsed.path == "/v1/telegram":
             self._send(200, public_status())
+            return
+        if parsed.path == "/v1/capture":
+            self._send(200, capture_status())
             return
         if parsed.path == "/v1/documents":
             db = connect()
@@ -214,6 +218,20 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError as exc:
                 self._send(400, {"error": str(exc)})
                 return
+            self._send(200, result)
+            return
+        if parsed.path == "/v1/capture":
+            if payload.get("stop"):
+                self._send(200, stop_recording())
+                return
+            if payload.get("start"):
+                self._send(200, start_recording(connect))
+                return
+            db = connect()
+            try:
+                result = capture_once(db)
+            finally:
+                db.close()
             self._send(200, result)
             return
         if parsed.path == "/v1/browser/course":

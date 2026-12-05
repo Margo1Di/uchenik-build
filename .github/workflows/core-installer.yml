@@ -91,7 +91,7 @@ jobs:
         with:
           projectPath: .
           tagName: uchenik-core-${{ github.run_id }}-${{ matrix.target }}
-          releaseName: Ученик 0.1.5 черновик
+          releaseName: Ученик 0.1.6 черновик
           releaseBody: Неподписанное ядро. Ключ вводит ученик у себя. Платные вызовы сборка не делает.
           releaseDraft: true
           prerelease: true

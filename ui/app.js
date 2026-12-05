@@ -14,6 +14,7 @@ function show(name) {
   if (name === "telegram") loadTelegram();
   if (name === "home") loadContinue();
   if (name === "learning" || name === "notes") loadDocuments();
+  if (name === "learning") loadCapture();
 }
 
 document.addEventListener("click", (event) => {
@@ -283,6 +284,31 @@ document.getElementById("connect-copy").onclick = async () => {
     box.textContent = "Не удалось скопировать. Откройте «Подробнее» у программы или попросите вставить текст из окна.";
   }
 };
+
+async function loadCapture() {
+  const data = await api("/v1/capture");
+  const box = document.getElementById("capture-status");
+  if (box && !box.textContent) box.textContent = data.note;
+}
+
+async function capture(body) {
+  const box = document.getElementById("capture-status");
+  try {
+    const result = await api("/v1/capture", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    box.textContent = result.summary || result.note || "";
+    loadDocuments();
+  } catch (error) {
+    box.textContent = error.message;
+  }
+}
+
+document.getElementById("capture-once").onclick = () => capture({});
+document.getElementById("capture-start").onclick = () => capture({ start: true });
+document.getElementById("capture-stop").onclick = () => capture({ stop: true });
 
 async function loadTelegram() {
   const data = await api("/v1/telegram");
