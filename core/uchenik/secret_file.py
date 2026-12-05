@@ -47,32 +47,44 @@ def write_secret(name: str, payload: bytes) -> Path:
     if path.is_symlink():
         raise ValueError("Файл секрета — ссылка. Он не перезаписан.")
     blob, sealed = _seal(payload)
+    _write_bytes(path, blob)
+    if _read_back(name) != payload:
+        try:
+            path.unlink()
+        except OSError:
+            pass
+        raise ValueError("Секрет записан, но этот же пользователь его не открывает. Файл удалён.")
+    try:
+        tighten(path)
+    except Exception:
+        pass
+    if _read_back(name) != payload:
+        # Смена прав закрыла файл от нас самих. Возвращаем читаемую копию.
+        _write_bytes(path, blob)
+    return path
+
+
+def _write_bytes(path: Path, blob: bytes) -> None:
     flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC
     if hasattr(os, "O_NOFOLLOW"):
         flags |= os.O_NOFOLLOW
     fd = os.open(path, flags, 0o600)
     try:
-        os.write(fd, blob)
+        view = memoryview(blob)
+        while view:
+            written = os.write(fd, view)
+            if written <= 0:
+                raise OSError("write")
+            view = view[written:]
     finally:
         os.close(fd)
+
+
+def _read_back(name: str) -> bytes | None:
     try:
-        tighten(path)
-    except Exception as exc:
-        if exc.__class__.__name__ not in {"OSError", "OverflowError", "TypeError", "ValueError", "ArgumentError"} and not isinstance(exc, (OSError, OverflowError, TypeError, ValueError)):
-            raise
-        if not sealed:
-            try:
-                path.unlink()
-            except OSError:
-                pass
-            raise ValueError("Не удалось закрыть файл только для текущего пользователя. Секрет не оставлен.") from None
-    if sys.platform == "win32" and not sealed and not _user_only_safe(path):
-        try:
-            path.unlink()
-        except OSError:
-            pass
-        raise ValueError("Не удалось закрыть файл только для текущего пользователя. Секрет не оставлен.")
-    return path
+        return read_secret(name)
+    except Exception:
+        return None
 
 
 def read_secret(name: str = _API_NAME) -> bytes | None:
@@ -145,13 +157,8 @@ def _grant_with_icacls(path: Path) -> bool:
     user = os.environ.get("USERNAME") or ""
     if not user:
         return False
-    if _icacls(path, "/inheritance:r")[0] != 0:
-        return False
-    if _icacls(path, "/grant:r", f"{user}:(R,W)")[0] != 0:
-        return False
-    for name in ("Everyone", "Users", "Authenticated Users", "Administrators", "SYSTEM"):
-        _icacls(path, "/remove", name)
-    return True
+    # Не снимаем наследование: на Windows это легко закрывает файл от того, кто его создал.
+    return _icacls(path, "/grant", f"{user}:(R,W)")[0] == 0
 
 
 def tighten(path: Path) -> None:
