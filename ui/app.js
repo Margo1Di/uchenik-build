@@ -481,7 +481,7 @@ async function loadTasks() {
   const box = document.getElementById("tasks");
   const materials = (documents.documents || []).length;
   const frames = capture.saved || 0;
-  const intro = `<p class="muted">Материалов: ${materials}. Кадров урока: ${frames}. Текст с кадров не читался.</p>`;
+  const intro = `<p class="muted">Материалов: ${materials}. Кадров урока: ${frames}.</p>`;
   if (!data.tasks.length) {
     box.innerHTML = intro + `<p class="muted">Задач ещё не было.</p>`;
     return;
@@ -738,7 +738,7 @@ function skillDetail(item) {
 }
 
 function evidenceHtml(evidence) {
-  if (!evidence || !evidence.length) return `<p class="muted">Проверок пока нет. Это не значит, что навык равен нулю.</p>`;
+  if (!evidence || !evidence.length) return `<p class="muted">Проверок пока нет.</p>`;
   return evidence.map((item) => `<p>Проверка сохранена. Отправка не делалась.</p>`).join("");
 }
 
@@ -1149,9 +1149,8 @@ function paintVoice(data) {
   if (priv) priv.textContent = data.isolation_confirmed ? "Говорю только сюда" : "Говорю только сюда";
   const settings = document.getElementById("voice-settings-note");
   if (settings) {
-    const ready = data.model_ready ? "Распознавание уже на этом компьютере." : "Распознавание ещё не скачано. В первый раз понадобится интернет, около 23 МБ.";
     const progress = data.download && data.download.message ? data.download.message : "";
-    settings.textContent = [data.note, progress, ready].filter(Boolean).join(" ");
+    settings.textContent = [data.note, progress].filter(Boolean).join(" ");
   }
 }
 
@@ -1425,7 +1424,7 @@ async function loadTurns() {
   const data = await api("/v1/dialogue");
   const box = document.getElementById("turns");
   if (!data.turns.length) {
-    box.innerHTML = `<p class="muted">Пока пусто. Напиши вопрос или нажми «Говорить».</p>`;
+    box.innerHTML = `<p class="muted">Пока пусто.</p>`;
   } else {
     box.innerHTML = data.turns.map((turn) => {
       const klass = turn.role === "user" ? "bubble" : "reply";

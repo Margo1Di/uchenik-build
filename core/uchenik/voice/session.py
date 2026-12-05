@@ -285,11 +285,11 @@ def _expect(disk: dict, expected) -> None:
 
 def _can_listen(disk: dict) -> tuple[bool, str]:
     if not disk["mic_enabled"]:
-        return False, "Микрофон выключен. Включите его в настройках или напишите текстом."
+        return False, "Микрофон выключен. Включи его в настройках или напиши текстом."
     if disk["conference_mic"] == "open":
-        return False, "Микрофон встречи открыт, поэтому я не слушаю. Напишите текстом."
+        return False, "Микрофон встречи открыт, поэтому я не слушаю. Напиши текстом."
     if disk["conference_mic"] != "closed" and not disk["isolation_confirmed"]:
-        return False, "Если вы на созвоне, речь могут услышать другие. Напишите текстом или подтвердите, что говорите только сюда."
+        return False, "Если ты на созвоне, речь могут услышать другие. Напиши текстом или подтверди, что говоришь только сюда."
     return True, ""
 
 
