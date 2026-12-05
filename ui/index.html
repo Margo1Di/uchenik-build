@@ -133,13 +133,14 @@
 
     <section id="connect" hidden>
       <h1>Подключить к нейросети</h1>
-      <p class="muted">Один и тот же Ученик и одна база. Кнопка пишет известный файл настройки и сначала сохраняет его копию. Чужой адрес не используется.</p>
+      <p class="muted">Один и тот же Ученик и одни и те же занятия. Кнопка сначала сохраняет прежнюю настройку, её можно вернуть.</p>
       <div id="connect-apps" class="section"></div>
-      <h2>Скопировать настройку</h2>
-      <p class="muted" id="connect-note"></p>
-      <label>stdio<br><textarea class="field full" id="connect-stdio" rows="8" readonly></textarea></label>
-      <label class="section">Локальный HTTP, только 127.0.0.1<br><textarea class="field full" id="connect-http" rows="5" readonly></textarea></label>
-      <button class="btn" type="button" id="connect-copy">Скопировать stdio</button>
+      <article class="item section">
+        <div class="grow"><h3>Другая программа</h3><p>Если вашей программы нет в списке, скопируйте настройку и вставьте её там, где программа просит подключение.</p></div>
+        <button class="btn" type="button" id="connect-copy">Скопировать настройку</button>
+      </article>
+      <textarea class="field full" id="connect-stdio" rows="8" readonly hidden></textarea>
+      <textarea class="field full" id="connect-http" rows="5" readonly hidden></textarea>
       <p id="connect-status" class="section" role="status"></p>
     </section>
 

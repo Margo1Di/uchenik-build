@@ -234,35 +234,36 @@ document.getElementById("clear-key").onclick = async () => {
   await loadSettings();
 };
 
+function connectCard(app) {
+  const state = !app.installed ? "Не установлена" : app.connected ? "Подключена" : "Найдена";
+  const button = app.installed && app.can_write
+    ? `<button class="btn" type="button" data-connect="${escapeHtml(app.id)}" ${app.connected ? "data-undo=\"1\"" : ""}>${app.connected ? "Отключить" : "Подключить"}</button>`
+    : "";
+  const detail = app.detail
+    ? `<details><summary>Подробнее</summary><p>${escapeHtml(app.detail)}</p></details>`
+    : "";
+  return `<article class="item"><div class="grow"><h3>${escapeHtml(app.title)}</h3><small>${state}</small><p>${escapeHtml(app.plain || app.note || "")}</p>${detail}</div><div class="row">${button}</div></article>`;
+}
+
 async function loadConnect() {
   const data = await api("/v1/connect");
   document.getElementById("connect-stdio").value = data.snippet.stdio;
   document.getElementById("connect-http").value = data.snippet.http;
-  document.getElementById("connect-note").textContent = data.snippet.note;
-  const box = document.getElementById("connect-apps");
-  box.innerHTML = data.apps.map((app) => {
-    const state = !app.installed ? "не найдено" : app.connected ? "подключено" : "найдено";
-    const button = app.can_write
-      ? `<button class="btn" type="button" data-connect="${escapeHtml(app.id)}">${app.connected ? "Обновить" : "Подключить"}</button>`
-      : "";
-    const undo = app.connected && app.can_write
-      ? `<button class="btn" type="button" data-undo="${escapeHtml(app.id)}">Вернуть</button>`
-      : "";
-    return `<article class="item"><div class="grow"><h3>${escapeHtml(app.title)}</h3><small>${state}</small><p>${escapeHtml(app.note)}</p></div><div class="row">${button}${undo}</div></article>`;
-  }).join("");
+  const apps = data.apps || [];
+  const present = apps.filter((app) => app.installed);
+  const absent = apps.filter((app) => !app.installed);
+  document.getElementById("connect-apps").innerHTML = [...present, ...absent].map(connectCard).join("");
 }
 
 document.getElementById("connect-apps").onclick = async (event) => {
   const connect = event.target.closest("[data-connect]");
-  const undo = event.target.closest("[data-undo]");
-  const id = (connect || undo || {}).dataset ? (connect ? connect.dataset.connect : undo.dataset.undo) : "";
-  if (!id) return;
+  if (!connect) return;
   const box = document.getElementById("connect-status");
   try {
     const result = await api("/v1/connect", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(undo ? { id, undo: true } : { id }),
+      body: JSON.stringify(connect.dataset.undo ? { id: connect.dataset.connect, undo: true } : { id: connect.dataset.connect }),
     });
     box.textContent = result.summary;
     loadConnect();
@@ -272,12 +273,13 @@ document.getElementById("connect-apps").onclick = async (event) => {
 };
 
 document.getElementById("connect-copy").onclick = async () => {
-  const text = document.getElementById("connect-stdio").value;
+  const text = document.getElementById("connect-stdio").value + "\n\n" + document.getElementById("connect-http").value;
+  const box = document.getElementById("connect-status");
   try {
     await navigator.clipboard.writeText(text);
-    document.getElementById("connect-status").textContent = "Настройка stdio скопирована.";
+    box.textContent = "Настройка скопирована. Вставьте её в свою программу.";
   } catch (error) {
-    document.getElementById("connect-status").textContent = "Не удалось скопировать. Выделите текст вручную.";
+    box.textContent = "Не удалось скопировать. Откройте «Подробнее» у программы или попросите вставить текст из окна.";
   }
 };
 

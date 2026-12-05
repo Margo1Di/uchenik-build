@@ -26,6 +26,10 @@ class ConnectTests(unittest.TestCase):
         found = {item["id"]: item for item in list_apps(self.home, "Darwin")}
         self.assertTrue(found["vscode"]["installed"])
         self.assertFalse(found["chatgpt"]["can_write"])
+        for item in found.values():
+            self.assertNotIn("~/", item["plain"])
+            self.assertNotIn("mcp.json", item["plain"])
+            self.assertNotIn(".toml", item["plain"])
         self.assertIn("127.0.0.1", snippet()["http"])
         self.assertNotIn("0.0.0.0", snippet()["http"] + snippet()["stdio"])
         result = connect_app("vscode", self.home, "Darwin")

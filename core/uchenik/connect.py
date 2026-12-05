@@ -62,7 +62,9 @@ def list_apps(home: Path | None = None, system: str | None = None) -> list[dict]
                 "installed": installed,
                 "connected": connected,
                 "can_write": bool(spec.get("write")) and installed,
-                "note": spec["note"],
+                "note": spec["plain"],
+                "plain": spec["plain"],
+                "detail": str(config) if config else "",
             }
         )
     return found
@@ -75,7 +77,7 @@ def connect_app(app_id: str, home: Path | None = None, system: str | None = None
     if not _exists(spec["app"]):
         return {"status": "failed", "summary": f"{spec['title']} на этом компьютере не найден."}
     if not spec.get("write"):
-        return {"status": "failed", "summary": spec["note"]}
+        return {"status": "failed", "summary": spec["plain"]}
     path = spec["config"]
     backup = _backup(app_id, path)
     try:
@@ -140,7 +142,7 @@ def _specs(home: Path, system: str) -> list[dict]:
             "config": support / "Code" / "User" / "mcp.json",
             "marker": ("servers", "uchenik"),
             "write": _write_vscode,
-            "note": "Подключается файл mcp.json в профиле VS Code.",
+            "plain": "Ученик появится в VS Code и будет помнить те же занятия.",
         },
         {
             "id": "claude-code",
@@ -149,7 +151,7 @@ def _specs(home: Path, system: str) -> list[dict]:
             "config": home / ".claude.json",
             "marker": ("mcpServers", "uchenik"),
             "write": _write_mcp_servers,
-            "note": "Подключается ~/.claude.json.",
+            "plain": "Ученик появится в Claude Code и будет помнить те же занятия.",
         },
         {
             "id": "codex",
@@ -158,7 +160,7 @@ def _specs(home: Path, system: str) -> list[dict]:
             "config": home / ".codex" / "config.toml",
             "marker": ("toml", "uchenik"),
             "write": _write_codex,
-            "note": "Подключается ~/.codex/config.toml.",
+            "plain": "Ученик появится в Codex и будет помнить те же занятия.",
         },
         {
             "id": "kimi",
@@ -167,7 +169,7 @@ def _specs(home: Path, system: str) -> list[dict]:
             "config": home / ".kimi" / "mcp.json",
             "marker": ("mcpServers", "uchenik"),
             "write": _write_mcp_servers,
-            "note": "Подключается ~/.kimi/mcp.json. Если Kimi читает другой файл, верните настройку и вставьте фрагмент вручную.",
+            "plain": "Ученик появится в Kimi Code и будет помнить те же занятия.",
         },
         {
             "id": "cursor",
@@ -176,7 +178,7 @@ def _specs(home: Path, system: str) -> list[dict]:
             "config": home / ".cursor" / "mcp.json",
             "marker": ("mcpServers", "uchenik"),
             "write": _write_mcp_servers,
-            "note": "Подключается ~/.cursor/mcp.json.",
+            "plain": "Ученик появится в Cursor и будет помнить те же занятия.",
         },
         {
             "id": "claude-desktop",
@@ -185,7 +187,7 @@ def _specs(home: Path, system: str) -> list[dict]:
             "config": support / "Claude" / "claude_desktop_config.json",
             "marker": ("mcpServers", "uchenik"),
             "write": _write_mcp_servers,
-            "note": "Подключается claude_desktop_config.json.",
+            "plain": "Ученик появится в Claude и будет помнить те же занятия.",
         },
         {
             "id": "chatgpt",
@@ -194,7 +196,7 @@ def _specs(home: Path, system: str) -> list[dict]:
             "config": None,
             "marker": None,
             "write": None,
-            "note": "У настольного ChatGPT нет известного локального файла MCP, который можно безопасно записать. Скопируйте настройку, если в приложении есть свои коннекторы.",
+            "plain": "Эту программу нельзя подключить одной кнопкой. Скопируйте настройку внизу страницы.",
         },
         {
             "id": "windsurf",
@@ -203,7 +205,7 @@ def _specs(home: Path, system: str) -> list[dict]:
             "config": home / ".codeium" / "windsurf" / "mcp_config.json",
             "marker": ("mcpServers", "uchenik"),
             "write": _write_mcp_servers,
-            "note": "Подключается mcp_config.json Windsurf.",
+            "plain": "Ученик появится в Windsurf и будет помнить те же занятия.",
         },
         {
             "id": "lmstudio",
@@ -212,7 +214,7 @@ def _specs(home: Path, system: str) -> list[dict]:
             "config": home / ".lmstudio" / "mcp.json",
             "marker": ("mcpServers", "uchenik"),
             "write": _write_mcp_servers,
-            "note": "Подключается ~/.lmstudio/mcp.json.",
+            "plain": "Ученик появится в LM Studio и будет помнить те же занятия.",
         },
         {
             "id": "cherry",
@@ -221,7 +223,7 @@ def _specs(home: Path, system: str) -> list[dict]:
             "config": None,
             "marker": None,
             "write": None,
-            "note": "Устойчивого файла MCP для записи нет. Скопируйте настройку вручную.",
+            "plain": "Эту программу нельзя подключить одной кнопкой. Скопируйте настройку внизу страницы.",
         },
         {
             "id": "jan",
@@ -230,7 +232,7 @@ def _specs(home: Path, system: str) -> list[dict]:
             "config": None,
             "marker": None,
             "write": None,
-            "note": "Устойчивого файла MCP для записи нет. Скопируйте настройку вручную.",
+            "plain": "Эту программу нельзя подключить одной кнопкой. Скопируйте настройку внизу страницы.",
         },
         {
             "id": "zed",
@@ -239,7 +241,7 @@ def _specs(home: Path, system: str) -> list[dict]:
             "config": config / "zed" / "settings.json",
             "marker": ("context_servers", "uchenik"),
             "write": _write_zed,
-            "note": "Подключается context_servers в settings.json Zed.",
+            "plain": "Ученик появится в Zed и будет помнить те же занятия.",
         },
     ]
 

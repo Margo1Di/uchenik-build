@@ -3,8 +3,55 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use tauri::Manager;
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_shell::ShellExt;
+
+fn install_russian_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
+    let file = Submenu::with_items(
+        app,
+        "Файл",
+        true,
+        &[
+            &PredefinedMenuItem::close_window(app, Some("Закрыть окно"))?,
+            &PredefinedMenuItem::quit(app, Some("Завершить Ученик"))?,
+        ],
+    )?;
+    let edit = Submenu::with_items(
+        app,
+        "Правка",
+        true,
+        &[
+            &PredefinedMenuItem::undo(app, Some("Отменить"))?,
+            &PredefinedMenuItem::redo(app, Some("Повторить"))?,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::cut(app, Some("Вырезать"))?,
+            &PredefinedMenuItem::copy(app, Some("Скопировать"))?,
+            &PredefinedMenuItem::paste(app, Some("Вставить"))?,
+            &PredefinedMenuItem::select_all(app, Some("Выделить всё"))?,
+        ],
+    )?;
+    let view = Submenu::with_items(
+        app,
+        "Вид",
+        true,
+        &[&PredefinedMenuItem::fullscreen(app, Some("На весь экран"))?],
+    )?;
+    let window = Submenu::with_items(
+        app,
+        "Окно",
+        true,
+        &[
+            &PredefinedMenuItem::minimize(app, Some("Свернуть"))?,
+            &PredefinedMenuItem::maximize(app, Some("Развернуть"))?,
+        ],
+    )?;
+    let about = MenuItem::with_id(app, "about-uchenik", "Об Ученике", true, None::<&str>)?;
+    let help = Submenu::with_items(app, "Справка", true, &[&about])?;
+    let menu = Menu::with_items(app, &[&file, &edit, &view, &window, &help])?;
+    app.set_menu(menu)?;
+    Ok(())
+}
 
 #[cfg(target_os = "macos")]
 fn prefer_russian_menus() {
@@ -77,6 +124,8 @@ fn main() {
                 }
             }
             open_start_page(app);
+            #[cfg(target_os = "macos")]
+            install_russian_menu(app.handle())?;
             Ok(())
         })
         .run(tauri::generate_context!())
