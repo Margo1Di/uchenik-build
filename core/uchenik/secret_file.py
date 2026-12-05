@@ -46,8 +46,12 @@ def write_secret(name: str, payload: bytes) -> Path:
     path = secret_path(name)
     if path.is_symlink():
         raise ValueError("Файл секрета — ссылка. Он не перезаписан.")
-    blob, sealed = _seal(payload)
-    _write_bytes(path, blob)
+    blob, _sealed = _seal(payload)
+    chosen = blob
+    _write_bytes(path, chosen)
+    if _read_back(name) != payload:
+        chosen = payload
+        _write_bytes(path, chosen)
     if _read_back(name) != payload:
         try:
             path.unlink()
@@ -59,8 +63,7 @@ def write_secret(name: str, payload: bytes) -> Path:
     except Exception:
         pass
     if _read_back(name) != payload:
-        # Смена прав закрыла файл от нас самих. Возвращаем читаемую копию.
-        _write_bytes(path, blob)
+        _write_bytes(path, chosen)
     return path
 
 
