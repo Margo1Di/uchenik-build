@@ -8,8 +8,6 @@ from urllib.parse import urlsplit
 
 from uchenik.paths import data_dir
 
-DEFAULT_BASE = "https://api.openai.com/v1"
-
 
 def _settings_path() -> Path:
     return data_dir() / "settings.json"
@@ -70,7 +68,7 @@ def read_key() -> str:
 def validate_base_url(value: str) -> str:
     parts = urlsplit(value.strip())
     if parts.scheme not in {"http", "https"} or not parts.hostname or parts.username or parts.password:
-        raise ValueError("Адрес провайдера должен быть http(s) без пароля в ссылке.")
+        raise ValueError("Напиши адрес с http:// или https://. Пароль в ссылку не вставляй.")
     return value.strip().rstrip("/")
 
 
