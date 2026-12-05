@@ -81,6 +81,7 @@
       <form class="composer" id="home-composer">
         <label class="grow" for="home-q"><span class="muted">Поговорим?</span></label>
         <input class="field grow" id="home-q" placeholder="Мы изучали что-то по этой теме?">
+        <button class="btn mic" type="button" aria-pressed="false" aria-label="Говорить">Говорить</button>
         <button class="btn primary" type="submit">Спросить</button>
       </form>
     </section>
@@ -105,15 +106,19 @@
       <h1>Общение</h1>
       <p class="muted">Один диалог. Модель вызывается только если в настройках сохранён ваш ключ и указана модель.</p>
       <div id="turns" class="section"></div>
+      <div id="voice-fix" class="section" hidden></div>
+      <p id="voice-note" class="muted" role="status"></p>
       <form class="composer" id="chat-form">
         <input class="field grow" id="chat-q" placeholder="Спросите по изученным материалам" aria-label="Сообщение">
+        <button class="btn mic" type="button" aria-pressed="false" aria-label="Говорить">Говорить</button>
+        <button class="btn" type="button" id="voice-interrupt">Прервать</button>
         <button class="btn primary" type="submit">Отправить</button>
       </form>
     </section>
 
     <section id="knowledge" hidden>
       <h1>Знания</h1>
-      <p class="muted">Поиск по текстам, которые вы передали. Модель для поиска не нужна.</p>
+      <p class="muted">Поиск по материалам и по тому, что вы просили сохранить. Модель для поиска не нужна.</p>
       <form class="row section" id="search-form">
         <input class="field grow" id="search-q" placeholder="Тема или фраза" aria-label="Поиск">
         <button class="btn primary" type="submit">Найти</button>
@@ -193,6 +198,18 @@
           <button class="btn" type="button" id="update-download" hidden>Скачать установщик</button>
         </div>
         <p id="backup-status" class="section" role="status"></p>
+      </div>
+      <div class="section" style="max-width:640px">
+        <h2>Речь</h2>
+        <p class="muted">Кнопка «Говорить» слушает вас и разбирает речь на этом компьютере. В первый раз скачивается распознавание, около 23 МБ. Ключ для этого не нужен. Если вы на созвоне, другие могут вас слышать: Ученик этот микрофон не выключает.</p>
+        <div class="row">
+          <button class="btn" type="button" id="voice-mic-switch">Микрофон</button>
+          <button class="btn" type="button" id="voice-private">Говорю только сюда</button>
+          <button class="btn" type="button" id="voice-call">Я на созвоне</button>
+          <button class="btn" type="button" id="voice-quiet">Тихий режим</button>
+          <button class="btn" type="button" id="voice-tts">Отвечать голосом</button>
+        </div>
+        <p id="voice-settings-note" class="muted section" role="status"></p>
       </div>
     </section>
 

@@ -64,6 +64,10 @@ def main() -> None:
         return
     if args == ["--measure"]:
         raise SystemExit(measure())
+    if len(args) == 3 and args[0] == "voice-transcribe":
+        from uchenik.voice.worker import transcribe_cli
+
+        raise SystemExit(transcribe_cli(args[1], args[2]))
     from uchenik.server import serve
 
     serve()

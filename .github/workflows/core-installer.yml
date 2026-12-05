@@ -86,6 +86,10 @@ jobs:
             --hidden-import openai \
             --hidden-import mcp.server.fastmcp \
             --hidden-import mcp.server.stdio \
+            --hidden-import numpy \
+            --hidden-import sherpa_onnx \
+            --collect-all sherpa_onnx \
+            --collect-all av \
             --exclude-module mcp.cli \
             --exclude-module openai.helpers \
             core/launch.py
@@ -160,6 +164,10 @@ jobs:
             --hidden-import openai \
             --hidden-import mcp.server.fastmcp \
             --hidden-import mcp.server.stdio \
+            --hidden-import numpy \
+            --hidden-import sherpa_onnx \
+            --collect-all sherpa_onnx \
+            --collect-all av \
             --exclude-module mcp.cli \
             --exclude-module openai.helpers \
             core/launch.py

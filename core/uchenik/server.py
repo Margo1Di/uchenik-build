@@ -14,13 +14,24 @@ from uchenik.browser import open_course, read_course, read_open_page
 from uchenik.capture import capture_once, start_recording, status as capture_status, stop_recording
 from uchenik.connect import connect_app, list_apps, snippet, undo_app
 from uchenik.mcp_http import handle as mcp_http
-from uchenik.dialogue import MODEL_CALLS, reply
+from uchenik.dialogue import MODEL_CALLS
 from uchenik.learn import import_course, import_directory, import_files
 from uchenik.paths import ui_dir
 from uchenik.settings import load_public, save_settings
 from uchenik.store import connect, list_documents, list_tasks, list_turns, search
 from uchenik.telegram_read import clear_api, public_status, save_api
 from uchenik.update_source import check_update, download_update
+from uchenik.voice.audio import VoiceConflict, VoiceError
+from uchenik.voice.service import (
+    handle_dialogue,
+    handle_save,
+    handle_utterance,
+    interrupt_voice,
+    pending,
+    saved_hits,
+    update_voice,
+    voice_status,
+)
 
 HOST = "127.0.0.1"
 PORT = 8765
@@ -100,9 +111,12 @@ class Handler(BaseHTTPRequestHandler):
         if parsed.path == "/v1/dialogue":
             db = connect()
             try:
-                self._send(200, {"turns": list_turns(db)})
+                self._send(200, {"turns": list_turns(db), "pending": pending(db)})
             finally:
                 db.close()
+            return
+        if parsed.path == "/v1/voice":
+            self._send(200, voice_status())
             return
         if parsed.path == "/v1/connect":
             self._send(200, {"apps": list_apps(), "snippet": snippet()})
@@ -127,7 +141,7 @@ class Handler(BaseHTTPRequestHandler):
             query = parse_qs(parsed.query).get("q", [""])[0]
             db = connect()
             try:
-                self._send(200, {"hits": search(db, query), "model_called": False})
+                self._send(200, {"hits": saved_hits(db, query) + search(db, query), "model_called": False})
             finally:
                 db.close()
             return
@@ -179,7 +193,50 @@ class Handler(BaseHTTPRequestHandler):
         if parsed.path == "/v1/dialogue":
             db = connect()
             try:
-                result = reply(db, str(payload.get("message") or ""))
+                try:
+                    result = handle_dialogue(db, payload)
+                except VoiceConflict as exc:
+                    self._send(409, {"error": str(exc)})
+                    return
+                except VoiceError as exc:
+                    self._send(400, {"error": str(exc)})
+                    return
+            finally:
+                db.close()
+            self._send(200, result)
+            return
+        if parsed.path == "/v1/voice":
+            self._voice(lambda: update_voice(payload))
+            return
+        if parsed.path == "/v1/voice/interrupt":
+            self._voice(interrupt_voice)
+            return
+        if parsed.path == "/v1/voice/utterance":
+            db = connect()
+            try:
+                try:
+                    result = handle_utterance(db, payload)
+                except VoiceConflict as exc:
+                    self._send(409, {"error": str(exc)})
+                    return
+                except VoiceError as exc:
+                    self._send(400, {"error": str(exc)})
+                    return
+            finally:
+                db.close()
+            self._send(200, result)
+            return
+        if parsed.path == "/v1/knowledge/save":
+            db = connect()
+            try:
+                try:
+                    result = handle_save(db, payload)
+                except VoiceConflict as exc:
+                    self._send(409, {"error": str(exc)})
+                    return
+                except VoiceError as exc:
+                    self._send(400, {"error": str(exc)})
+                    return
             finally:
                 db.close()
             self._send(200, result)
@@ -264,6 +321,14 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, {"status": imported["status"], "summary": imported["summary"], "task_id": imported["task_id"]})
             return
         self._send(404, {"error": "Нет такого действия."})
+
+    def _voice(self, fn) -> None:
+        try:
+            self._send(200, fn())
+        except VoiceConflict as exc:
+            self._send(409, {"error": str(exc)})
+        except VoiceError as exc:
+            self._send(400, {"error": str(exc)})
 
     def _static(self, path: str) -> None:
         root = ui_dir().resolve()
