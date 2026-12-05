@@ -258,7 +258,7 @@ def _public(row) -> dict:
         "conditions": json.loads(row["conditions_json"]),
         "card_method": bool(row["card_method"]),
         "theory_preserved": True,
-        "verified": False,
+        "verified": row["status"] == "verified",
         "why": row["why"],
         "evidence": json.loads(row["evidence_json"]),
         "skill_draft": True,

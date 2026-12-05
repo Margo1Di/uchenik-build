@@ -768,6 +768,7 @@ function bindSkill(item) {
               budget_id: "0",
             });
             box.innerHTML = practiceResult(done.data);
+            bindCompare(item.id);
             const again = document.getElementById("repeat-form");
             if (again) again.onsubmit = (repeatEvent) => repeatPractice(repeatEvent, item.id, box);
           } catch (error) {
@@ -817,6 +818,8 @@ function practiceResult(item) {
     return `<h3>${title}</h3><ul>${lines}</ul>`;
   }).join("");
   return `<div class="panel stack">${blocks}<p>${escapeHtml(item.summary)}</p><p class="muted">Никуда не отправлено.</p>
+    <button class="btn" type="button" id="start-compare">Сравнить с навыком и без</button>
+    <div id="compare-box"></div>
     <form id="repeat-form" class="stack">
       <p>Если исправили карточку, повторите все проверки. Источник не дописывается.</p>
       <input class="field" id="fix-id" placeholder="Буква карточки" aria-label="Буква карточки">
@@ -824,6 +827,41 @@ function practiceResult(item) {
       <input class="field" id="fix-thesis" placeholder="Один тезис" aria-label="Один тезис">
       <button class="btn" type="submit">Повторить все проверки</button>
     </form></div>`;
+}
+
+function bindCompare(competencyId) {
+  const button = document.getElementById("start-compare");
+  if (!button) return;
+  button.onclick = async () => {
+    button.disabled = true;
+    const host = document.getElementById("compare-box");
+    host.innerHTML = `<p class="muted">Готовлю сравнение…</p>`;
+    try {
+      const data = await postJson("/v1/qualifications", { competency_id: competencyId });
+      if (!data.data.confirmation) {
+        host.innerHTML = `<p>${escapeHtml(data.summary)}</p>`;
+        button.disabled = false;
+        return;
+      }
+      const names = (data.data.tasks || []).map((task) => escapeHtml(task.title)).join(", ");
+      host.innerHTML = `<p>${escapeHtml(data.summary)}</p><p>Новые карточки: ${names}.</p><button class="btn primary" type="button" id="confirm-compare">Запустить два обращения</button>`;
+      document.getElementById("confirm-compare").onclick = async (event) => {
+        event.target.disabled = true;
+        try {
+          const done = await postJson("/v1/qualifications/" + data.data.id + "/confirm", {
+            nonce: data.data.confirmation,
+            expected_version: data.data.version,
+          });
+          host.innerHTML = `<p>${escapeHtml(done.summary)}</p>`;
+        } catch (error) {
+          host.innerHTML = `<p class="warn">${escapeHtml(error.message)}</p>`;
+        }
+      };
+    } catch (error) {
+      host.innerHTML = `<p class="warn">${escapeHtml(error.message)}</p>`;
+      button.disabled = false;
+    }
+  };
 }
 
 async function repeatPractice(event, competencyId, box) {
@@ -937,8 +975,12 @@ function proposalDetail(item) {
         <pre class="plain">${escapeHtml(item.diff)}</pre>
         ${actions}
         <div id="discuss-box" hidden>
-          <textarea class="field full" id="discuss-text" rows="3" placeholder="Ваша реплика. Модель не вызывается."></textarea>
-          <button class="btn" type="button" id="discuss-send">Сохранить реплику</button>
+          <textarea class="field full" id="discuss-text" rows="3" placeholder="Ваша реплика"></textarea>
+          <div class="row">
+            <button class="btn" type="button" id="discuss-send">Сохранить реплику</button>
+            <button class="btn" type="button" id="discuss-model">Спросить модель</button>
+          </div>
+          <small>Модель вызывается только по второй кнопке и только если в настройках есть ваш ключ. Проект от этого не применяется.</small>
         </div>
         <div class="section"><h3>Обсуждение</h3>${messages}</div>
       </div>
@@ -950,6 +992,7 @@ function proposalDetail(item) {
         <p><small>Откат</small><br>${escapeHtml(item.rollback)}</p>
         <div class="divider"></div>
         ${item.status === "pending" ? `<button class="btn primary" type="button" id="proposal-approve">Рассмотреть одобрение</button><small>Одобрение относится к этой редакции и само ничего не применяет.</small>` : `<p>${escapeHtml(item.execution_summary || "Применения не было.")}</p>`}
+        ${item.approval_id && item.status === "approved" ? `<div class="row"><button class="btn" type="button" id="proposal-revoke">Отозвать одобрение</button><button class="btn" type="button" id="proposal-rollback">Откатить</button></div>` : ""}
         <p id="proposal-action-status" role="status"></p>
       </div>
     </div>`;
@@ -963,17 +1006,43 @@ function bindProposal(item) {
     button("proposal-discuss").onclick = () => {
       document.getElementById("discuss-box").hidden = false;
     };
-    button("discuss-send").onclick = async (event) => {
+    const sendDiscuss = async (event, useModel) => {
       event.target.disabled = true;
       try {
         await postJson("/v1/proposals/" + item.id + "/discuss", {
           expected_version: item.version,
           message: document.getElementById("discuss-text").value,
+          use_model: useModel,
         });
         openProposal(item.id);
       } catch (error) {
         box.textContent = error.message;
         event.target.disabled = false;
+      }
+    };
+    button("discuss-send").onclick = (event) => sendDiscuss(event, false);
+    button("discuss-model").onclick = (event) => sendDiscuss(event, true);
+  }
+  if (button("proposal-revoke")) {
+    button("proposal-revoke").onclick = async () => {
+      try {
+        await postJson("/v1/human-approval/" + item.approval_id + "/revoke", { expected_version: item.approval_version });
+        openProposal(item.id);
+      } catch (error) {
+        box.textContent = error.message;
+      }
+    };
+  }
+  if (button("proposal-rollback")) {
+    button("proposal-rollback").onclick = async () => {
+      try {
+        await postJson("/v1/executions/" + item.execution_id + "/rollback", {
+          expected_version: item.execution_version,
+          approval_ref: item.approval_id,
+        });
+        box.textContent = "Откат выполнен.";
+      } catch (error) {
+        box.textContent = error.message;
       }
     };
   }

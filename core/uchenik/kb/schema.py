@@ -138,6 +138,22 @@ CREATE TABLE IF NOT EXISTS kb_approvals (
   expires_utc TEXT NOT NULL,
   created_utc TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS kb_qualifications (
+  id INTEGER PRIMARY KEY,
+  public_id TEXT NOT NULL UNIQUE,
+  competency_id INTEGER NOT NULL REFERENCES kb_competencies(id),
+  status TEXT NOT NULL,
+  nonce_hash TEXT,
+  expires_utc TEXT,
+  verdict TEXT,
+  summary TEXT NOT NULL,
+  baseline_json TEXT,
+  skill_json TEXT,
+  model_called INTEGER NOT NULL DEFAULT 0,
+  version INTEGER NOT NULL,
+  created_utc TEXT NOT NULL,
+  updated_utc TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS kb_executions (
   id INTEGER PRIMARY KEY,
   public_id TEXT NOT NULL UNIQUE,

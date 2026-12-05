@@ -8,6 +8,7 @@ from urllib.parse import parse_qs
 from uchenik.kb.articles import list_articles, prepare_delete, read_article, revise, search_view
 from uchenik.kb.errors import KbError, fail_body, ok_body
 from uchenik.kb.practice import cancel_practice, confirm_practice, queue_practice, read_practice
+from uchenik.kb.qualify import confirm_qualification, queue_qualification
 from uchenik.kb.proposals import (
     challenge,
     confirm,
@@ -97,7 +98,7 @@ def handle_get(handler, parsed) -> bool:
 
 def handle_post(handler, parsed, payload: dict) -> bool:
     path = parsed.path
-    if not _known(path) and path not in {"/v1/practice", "/v1/human-approval/challenge", "/v1/human-approval/confirm"}:
+    if not _known(path) and path not in {"/v1/practice", "/v1/qualifications", "/v1/human-approval/challenge", "/v1/human-approval/confirm"} and not re.fullmatch(rf"/v1/qualifications/{_ID}/confirm", path):
         return False
     actor = _actor(handler)
     key = handler.headers.get("Idempotency-Key") or ""
@@ -125,6 +126,13 @@ def handle_post(handler, parsed, payload: dict) -> bool:
         found = re.fullmatch(rf"/v1/practice/({_ID})/cancel", path)
         if found:
             handler._send(200, cancel_practice(db, found.group(1), payload, key))
+            return True
+        if path == "/v1/qualifications":
+            handler._send(200, queue_qualification(db, str(payload.get("competency_id") or ""), key, actor, payload))
+            return True
+        found = re.fullmatch(rf"/v1/qualifications/({_ID})/confirm", path)
+        if found:
+            handler._send(200, confirm_qualification(db, found.group(1), payload, key, actor))
             return True
         found = re.fullmatch(rf"/v1/proposals/({_ID})/discuss", path)
         if found:

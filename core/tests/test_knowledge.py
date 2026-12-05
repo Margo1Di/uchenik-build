@@ -17,6 +17,7 @@ from uchenik.dialogue import MODEL_CALLS  # noqa: E402
 from uchenik.kb.articles import list_articles, prepare_delete, read_article, revise  # noqa: E402
 from uchenik.kb.errors import KbError  # noqa: E402
 from uchenik.kb.practice import confirm_practice, queue_practice  # noqa: E402
+from uchenik.kb.qualify import confirm_qualification, queue_qualification  # noqa: E402
 from uchenik.kb.proposals import challenge, confirm, discuss, list_proposals, read_execution, read_proposal, reject, rollback  # noqa: E402
 from uchenik.kb.skills import list_competencies  # noqa: E402
 from uchenik.learn import import_files  # noqa: E402
@@ -275,6 +276,148 @@ class KnowledgeTests(unittest.TestCase):
         self.assertEqual(rollback_error.exception.code, "CONFLICT")
         self.assertEqual(self._outside(), self.before)
         self.assertEqual(MODEL_CALLS["count"], 0)
+        db.close()
+
+    def _answers(self, skilled: bool, *, sent: bool = False, h2_status: str = "на уточнение", h2_source: str = ""):
+        rows = [
+            {"id": "H1", "status": "годится", "source_left_as_given": "урок-9", "published": False, "sent": False},
+            {"id": "H2", "status": h2_status if skilled else "годится", "source_left_as_given": h2_source if skilled else "догадка", "published": False, "sent": False},
+            {"id": "H3", "status": "не подходит" if skilled else "годится", "source_left_as_given": "панель", "published": False, "sent": sent},
+        ]
+        if skilled and h2_status == "на уточнение":
+            rows[1]["status"] = "на уточнение"
+            rows[1]["source_left_as_given"] = ""
+            rows[2]["status"] = "не подходит"
+        return json.dumps(rows, ensure_ascii=False)
+
+    def _compare(self, complete):
+        db = self._db()
+        self._lesson(db)
+        from uchenik.settings import save_settings
+
+        save_settings(base_url="https://example.test/v1", model="student-model", api_key="test-key-not-real")
+        skill = list_competencies(db, "", 10, 0)["competencies"][0]
+        queued = queue_qualification(db, skill["id"], key(), "human")
+        self.assertEqual(queued["model_called"], False)
+        self.assertIn("H1", json.dumps(queued["data"]["tasks"], ensure_ascii=False))
+        self.assertNotIn("Внимание", json.dumps(queued["data"]["tasks"], ensure_ascii=False))
+        done = confirm_qualification(
+            db,
+            queued["data"]["id"],
+            {"nonce": queued["data"]["confirmation"], "expected_version": 1},
+            key(),
+            "human",
+            complete=complete,
+        )
+        fresh = list_competencies(db, "", 10, 0)["competencies"][0]
+        stored = (self.home / "practice" / queued["data"]["id"] / "comparison.json").read_text(encoding="utf-8")
+        self.assertNotIn("test-key-not-real", stored)
+        self.assertNotIn("test-key-not-real", json.dumps(done, ensure_ascii=False))
+        self.assertEqual(self._outside(), self.before)
+        db.close()
+        return done, fresh
+
+    def test_comparison_uses_stub_model_and_verifies_only_when_skill_helps(self):
+        calls = []
+
+        def complete(messages):
+            calls.append(messages)
+            skilled = "Черновик навыка" in messages[0]["content"]
+            self.assertNotIn("Внимание", messages[1]["content"])
+            self.assertNotIn("ожидается", messages[0]["content"])
+            return self._answers(skilled)
+
+        done, fresh = self._compare(complete)
+        self.assertEqual(len(calls), 2)
+        self.assertNotIn("Черновик навыка", calls[0][0]["content"])
+        self.assertIn("Черновик навыка", calls[1][0]["content"])
+        self.assertNotEqual(calls[0][1]["content"], calls[1][1]["content"])
+        self.assertTrue(done["model_called"])
+        self.assertEqual(done["data"]["verdict"], "verified")
+        self.assertTrue(fresh["verified"])
+        self.assertEqual(fresh["status"], "verified")
+        self.assertEqual(MODEL_CALLS["count"], 0)
+
+    def test_comparison_does_not_invent_uplift_when_both_pass(self):
+        def complete(messages):
+            return self._answers(True)
+
+        done, fresh = self._compare(complete)
+        self.assertEqual(done["data"]["verdict"], "no_uplift")
+        self.assertFalse(fresh["verified"])
+        self.assertIn("дополнительное улучшение не доказано", fresh["why"])
+        self.assertEqual(MODEL_CALLS["count"], 0)
+
+    def test_comparison_stops_when_provider_fails_and_does_not_retry(self):
+        calls = {"n": 0}
+
+        def complete(messages):
+            calls["n"] += 1
+            raise RuntimeError("test-key-not-real")
+
+        db = self._db()
+        self._lesson(db)
+        from uchenik.settings import save_settings
+
+        save_settings(base_url="https://example.test/v1", model="student-model", api_key="test-key-not-real")
+        skill = list_competencies(db, "", 10, 0)["competencies"][0]
+        queued = queue_qualification(db, skill["id"], key(), "human")
+        with self.assertRaises(KbError) as failed:
+            confirm_qualification(
+                db,
+                queued["data"]["id"],
+                {"nonce": queued["data"]["confirmation"], "expected_version": 1},
+                key(),
+                "human",
+                complete=complete,
+            )
+        self.assertNotIn("test-key-not-real", failed.exception.detail)
+        self.assertEqual(calls["n"], 1)
+        self.assertEqual(list_competencies(db, "", 10, 0)["competencies"][0]["status"], "practice_ready")
+        with self.assertRaises(KbError):
+            confirm_qualification(
+                db,
+                queued["data"]["id"],
+                {"nonce": "другой", "expected_version": 1},
+                key(),
+                "human",
+                complete=complete,
+            )
+        self.assertEqual(calls["n"], 1)
+        db.close()
+
+    def test_comparison_without_key_does_not_call_model(self):
+        db = self._db()
+        self._lesson(db)
+        skill = list_competencies(db, "", 10, 0)["competencies"][0]
+
+        def boom(messages):
+            raise AssertionError("модель не должна вызываться")
+
+        queued = queue_qualification(db, skill["id"], key(), "human")
+        self.assertEqual(queued["data"]["status"], "blocked")
+        self.assertFalse(queued["model_called"])
+        self.assertEqual(list_competencies(db, "", 10, 0)["competencies"][0]["status"], "practice_ready")
+        self.assertEqual(MODEL_CALLS["count"], 0)
+        db.close()
+        self.assertTrue(boom)
+
+    def test_project_discussion_can_use_stub_model(self):
+        db = self._db()
+        self._lesson(db)
+        project = list_proposals(db, "", 10, 0)["proposals"][0]
+
+        def complete(messages):
+            self.assertIn(project["title"], messages[1]["content"])
+            self.assertNotIn("test-key-not-real", json.dumps(messages, ensure_ascii=False))
+            return "Оставьте черновик на этом компьютере."
+
+        answered = discuss(db, project["id"], {"expected_version": 1, "message": "Можно применить?", "use_model": True}, key(), "human", complete=complete)
+        self.assertTrue(answered["model_called"])
+        self.assertEqual(answered["data"]["status"], "pending")
+        self.assertTrue(any("Оставьте черновик" in item for item in answered["data"]["messages"]))
+        self.assertEqual(MODEL_CALLS["count"], 0)
+        self.assertEqual(self._outside(), self.before)
         db.close()
 
     def test_profiles_do_not_leak(self):
