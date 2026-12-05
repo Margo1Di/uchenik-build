@@ -105,7 +105,7 @@
       <div id="turns" class="section"></div>
       <div id="voice-fix" class="section" hidden></div>
       <p id="voice-note" class="muted" role="status"></p>
-      <form class="composer" id="chat-form">
+      <form class="composer chat-composer" id="chat-form">
         <input class="field grow" id="chat-q" placeholder="Спроси по своим материалам" aria-label="Сообщение">
         <button class="btn mic" type="button" aria-pressed="false" aria-label="Говорить">Говорить</button>
         <button class="btn" type="button" id="voice-interrupt">Прервать</button>
@@ -211,7 +211,9 @@
       </form>
       <p id="phrase-status" role="status"></p>
       <h2 class="section">Учебные каналы</h2>
-      <p class="muted">Ученик только читает то, что ты сам выбрал, и ничего туда не пишет. Личные переписки и боты не берутся. Живой вход ещё не запускается.</p>
+      <p class="muted">Перешли пост из канала своему боту. Он сохранит текст. Номер приложения для этого не нужен.</p>
+      <details class="section">
+        <summary>Для опытных</summary>
       <form class="stack section" id="telegram-form" style="max-width:640px">
         <label class="check"><input id="tg-consent" type="checkbox"> Это мой Telegram. Можно сохранить отдельный вход на этом компьютере</label>
         <label>Номер приложения<br><input class="field full" id="tg-id" inputmode="numeric" autocomplete="off"></label>
@@ -242,6 +244,7 @@
         <label class="check"><input id="tg-group-rights" type="checkbox"> На материалы группы есть право</label>
         <button class="btn" type="submit">Запомнить выбор</button>
       </form>
+      </details>
       <div id="tg-plan"></div>
       <p id="telegram-status" class="section" role="status"></p>
     </section>
@@ -317,9 +320,24 @@
       <h1>Деятельность</h1>
       <p class="muted">Здесь видно, что я уже сделал.</p>
       <div id="tasks" class="section"></div>
+      <h2 class="section">Расписание</h2>
+      <p class="muted">Напиши, о чём напомнить, и нажми «Поставить».</p>
+      <form class="row section" id="schedule-form">
+        <input class="field grow" id="schedule-text" placeholder="Практика" aria-label="О чём напомнить">
+        <button class="btn primary" type="submit">Поставить</button>
+      </form>
+      <p id="schedule-status" role="status"></p>
+      <div id="schedule-list"></div>
     </section>
   </main>
-  <footer>Ученик 0.1.8</footer>
+  <aside id="lesson-float" aria-label="Окно урока">
+    <strong>Урок</strong>
+    <div class="row">
+      <button class="btn" type="button" id="float-once">Снять кадр</button>
+      <button class="btn" type="button" id="float-stop">Остановить</button>
+    </div>
+  </aside>
+  <footer>Ученик 0.1.9</footer>
   <script src="app.js"></script>
 </body>
 </html>

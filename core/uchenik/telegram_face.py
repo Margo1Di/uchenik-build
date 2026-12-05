@@ -28,7 +28,7 @@ def status() -> dict:
     except VaultError as exc:
         base["bot"] = {"connected": False, "token_set": False, "pairing": False, "pairing_code": None, "note": str(exc)}
     base["reminders"] = reminders_public()
-    base["live"] = False
+    base["live"] = bool((base.get("bot") or {}).get("token_set"))
     return base
 
 

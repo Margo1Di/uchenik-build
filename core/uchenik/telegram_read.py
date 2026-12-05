@@ -135,24 +135,9 @@ def public_status() -> dict:
 
 
 def _note(source: dict) -> str:
-    parts = [
-        "Ученик ничего не отправляет в учебные каналы.",
-        "Личные переписки и боты не читаются.",
-        "Живой вход не запущен: отдельная проверка ещё не пройдена.",
-    ]
     if source.get("revoked"):
-        parts.append("Доступ к учебным каналам отозван.")
-    elif not source.get("consent"):
-        parts.append("Нужно ваше согласие на отдельный вход.")
-    elif not _api_ready():
-        parts.append("Данные приложения ещё не сохранены.")
-    else:
-        parts.append("Данные приложения лежат в защищённом хранилище этой учётной записи.")
-    if source.get("auth_required"):
-        parts.append("Вход нужно повторить.")
-    if source.get("gaps"):
-        parts.append("Есть пропуски. Удалённое и недоступное не восстанавливается.")
-    return " ".join(parts)
+        return "Доступ к учебным каналам отозван."
+    return "Перешли пост из канала своему боту. Я сохраню текст."
 
 
 def save_api(api_id: str, api_hash: str, *, consent: bool = False) -> dict:

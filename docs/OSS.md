@@ -17,9 +17,10 @@
 | Чтение звука | https://github.com/PyAV-Org/PyAV | BSD | Разбор записи с микрофона |
 | Числа для звука | https://github.com/numpy/numpy | BSD-3-Clause | Тот же звук |
 | Секрет Telegram на компьютере | https://github.com/jaraco/keyring | MIT | Токен бота не лежит в обычном файле |
+| Бот Telegram | https://github.com/aiogram/aiogram | MIT | Токен BotFather, код привязки и long polling. Rust-библиотеки teloxide и frankenstein не подошли: бот живёт в ядре на Python рядом с записями |
 | Упаковка ядра | https://github.com/pyinstaller/pyinstaller | GPL с исключением загрузчика | Только сборка файла, не плата |
 | Кэш Rust в сборке | https://github.com/Swatinem/rust-cache | MIT | Только сборка |
 
 Речь без скачанной модели не распознаётся, писать текстом можно сразу. Скачивание идёт с выпуска GitHub и с открытой страницы модели, не с платного тарифа.
 
-Ветка `feat/telegram` в эту версию не вошла. В её списке библиотек есть свободный `keyring` (хранилище на компьютере). Платного сервиса там не видно.
+Telegram влит. Токен бота остаётся на компьютере ученика. Своего сервера для бота нет: программа сама спрашивает Telegram.

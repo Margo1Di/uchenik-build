@@ -89,6 +89,8 @@ jobs:
             --hidden-import numpy \
             --hidden-import keyring \
             --collect-submodules keyring \
+            --hidden-import aiogram \
+            --hidden-import aiohttp \
             --hidden-import sherpa_onnx \
             --collect-all sherpa_onnx \
             --collect-all av \
@@ -204,6 +206,8 @@ jobs:
             --hidden-import numpy \
             --hidden-import keyring \
             --collect-submodules keyring \
+            --hidden-import aiogram \
+            --hidden-import aiohttp \
             --hidden-import sherpa_onnx \
             --collect-all sherpa_onnx \
             --collect-all av \

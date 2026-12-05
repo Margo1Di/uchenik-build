@@ -64,11 +64,11 @@ class UpdateSourceTests(unittest.TestCase):
         self.assertEqual(self.calls[0][0][1:5], ["release", "list", "--repo", UPDATE_REPOSITORY])
 
     def test_newer_release_can_be_downloaded_without_launching_it(self):
-        listed = [{"tagName": "uchenik-0.1.9", "isDraft": False}, {"tagName": "uchenik-0.1.5", "isDraft": True}]
+        listed = [{"tagName": "uchenik-0.2.0", "isDraft": False}, {"tagName": "uchenik-0.1.5", "isDraft": True}]
 
         def write():
             if self.calls and "download" in self.calls[-1][0]:
-                target = data_dir() / "updates" / "Uchenik_0.1.9_windows-setup.exe"
+                target = data_dir() / "updates" / "Uchenik_0.2.0_windows-setup.exe"
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(b"installer")
 
@@ -78,13 +78,13 @@ class UpdateSourceTests(unittest.TestCase):
             checked = check_update()
             saved = download_update()
         self.assertTrue(checked["can_download"])
-        self.assertEqual(checked["seen"], "0.1.9")
-        self.assertIn("0.1.9", checked["summary"])
-        self.assertEqual(saved["name"], "Uchenik_0.1.9_windows-setup.exe")
+        self.assertEqual(checked["seen"], "0.2.0")
+        self.assertIn("0.2.0", checked["summary"])
+        self.assertEqual(saved["name"], "Uchenik_0.2.0_windows-setup.exe")
         self.assertIn("не запускает", saved["summary"])
         download = self.calls[-1][0]
         self.assertIn("download", download)
-        self.assertIn("uchenik-0.1.9", download)
+        self.assertIn("uchenik-0.2.0", download)
         self.assertNotIn("GH_TOKEN", self.calls[-1][1])
 
     def test_current_release_is_not_offered_again(self):

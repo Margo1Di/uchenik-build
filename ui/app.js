@@ -402,6 +402,8 @@ async function capture(body) {
 document.getElementById("capture-once").onclick = () => capture({});
 document.getElementById("capture-start").onclick = () => capture({ start: true });
 document.getElementById("capture-stop").onclick = () => capture({ stop: true });
+document.getElementById("float-once").onclick = () => capture({});
+document.getElementById("float-stop").onclick = () => capture({ stop: true });
 
 let telegramPlanVersion = 0;
 
@@ -627,6 +629,24 @@ function documentCard(item) {
   return `<article class="item"><div class="grow"><h3>${escapeHtml(item.title)}</h3><small>${escapeHtml(item.source)} · ${escapeHtml(formatWhen(item.created_utc))}</small></div></article>`;
 }
 
+document.getElementById("schedule-form").onsubmit = async (event) => {
+  event.preventDefault();
+  const box = document.getElementById("schedule-status");
+  try {
+    const result = await api("/v1/telegram", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ reminder: { text: document.getElementById("schedule-text").value } }),
+    });
+    box.textContent = "Напоминание поставлено.";
+    document.getElementById("schedule-text").value = "";
+    if (result.telegram) renderTelegram(result.telegram);
+    loadTasks();
+  } catch (error) {
+    box.textContent = error.message;
+  }
+};
+
 document.getElementById("note-form").onsubmit = async (event) => {
   event.preventDefault();
   const text = document.getElementById("note-text").value.trim();
@@ -659,6 +679,17 @@ async function loadTasks() {
   const materials = (documents.documents || []).length;
   const frames = capture.saved || 0;
   const intro = `<p class="muted">Материалов: ${materials}. Кадров урока: ${frames}.</p>`;
+  let reminders = [];
+  try {
+    const telegram = await api("/v1/telegram");
+    reminders = telegram.reminders || [];
+  } catch (error) {}
+  const schedule = document.getElementById("schedule-list");
+  if (schedule) {
+    schedule.innerHTML = reminders.length
+      ? reminders.map((item) => `<article class="item"><div class="grow"><h3>${escapeHtml(item.text || "Практика")}</h3><small>${item.sent ? "отправлено" : "ждёт"}</small></div></article>`).join("")
+      : `<p class="muted">Напоминаний пока нет.</p>`;
+  }
   if (!data.tasks.length) {
     box.innerHTML = intro + `<p class="muted">Задач ещё не было.</p>`;
     return;

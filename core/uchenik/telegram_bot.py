@@ -11,8 +11,6 @@ import json
 import re
 import secrets
 import threading
-import urllib.error
-import urllib.request
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -48,10 +46,108 @@ class BotFlood(Exception):
         self.seconds = seconds
 
 
+class AiogramTransport:
+    """Живой Bot API через aiogram. Для проверки адрес можно подменить на локальный макет."""
+
+    def __init__(self, api_base: str = "https://api.telegram.org") -> None:
+        self.api_base = api_base.rstrip("/")
+        self._loop = __import__("asyncio").new_event_loop()
+        self._bots: dict = {}
+
+    def close(self) -> None:
+        for bot in self._bots.values():
+            try:
+                self._loop.run_until_complete(bot.session.close())
+            except Exception:
+                pass
+        if not self._loop.is_closed():
+            self._loop.close()
+
+    def _bot(self, token: str):
+        bot = self._bots.get(token)
+        if bot is not None:
+            return bot
+        from aiogram import Bot
+        from aiogram.client.session.aiohttp import AiohttpSession
+        from aiogram.client.telegram import TelegramAPIServer
+
+        session = AiohttpSession(api=TelegramAPIServer.from_base(self.api_base))
+        bot = Bot(token, session=session)
+        self._bots[token] = bot
+        return bot
+
+    def get_updates(self, token: str, offset: int, timeout: int) -> list:
+        async def run():
+            updates = await self._bot(token).get_updates(
+                offset=offset or None,
+                timeout=int(timeout),
+                allowed_updates=["message", "edited_message"],
+            )
+            return [item.model_dump(mode="json") for item in updates]
+
+        return self._run(run)
+
+    def send_message(self, token: str, chat_id: int, text: str, keyboard: bool = False) -> None:
+        async def run():
+            markup = None
+            if keyboard:
+                from aiogram.types import KeyboardButton, ReplyKeyboardMarkup
+
+                markup = ReplyKeyboardMarkup(
+                    keyboard=[
+                        [KeyboardButton(text="Моё обучение"), KeyboardButton(text="Что нового?")],
+                        [KeyboardButton(text="Проекты развития"), KeyboardButton(text="Задать задачу")],
+                    ],
+                    resize_keyboard=True,
+                )
+            await self._bot(token).send_message(chat_id, text[:3500], reply_markup=markup)
+
+        self._run(run)
+
+    def get_file_bytes(self, token: str, file_id: str) -> bytes:
+        async def run():
+            from io import BytesIO
+
+            bot = self._bot(token)
+            found = await bot.get_file(file_id)
+            path = str(found.file_path or "")
+            if not path or path.startswith("/") or ".." in path or "://" in path or "\\" in path:
+                raise OSError("Нет связи с Telegram.")
+            buffer = BytesIO()
+            await bot.download_file(path, buffer)
+            data = buffer.getvalue()
+            if len(data) > 8_000_000:
+                raise OSError("Файл больше 8 МБ и не сохранён.")
+            return data
+
+        return self._run(run)
+
+    def _run(self, call):
+        try:
+            return self._loop.run_until_complete(call())
+        except Unauthorized:
+            raise
+        except BotFlood:
+            raise
+        except OSError:
+            raise
+        except Exception as exc:
+            name = type(exc).__name__
+            if "Unauthorized" in name:
+                raise Unauthorized() from None
+            retry = getattr(exc, "retry_after", None)
+            if "Retry" in name or "Flood" in name:
+                raise BotFlood(int(retry or 1)) from None
+            raise OSError("Нет связи с Telegram.") from None
+
+
 class UrllibTransport:
     """Исходящие вызовы Bot API. Адрес с токеном в ошибку не попадает."""
 
     def __init__(self, opener=None) -> None:
+        import urllib.request
+
+        self._request = urllib.request
         self._opener = opener or urllib.request.urlopen
 
     def get_updates(self, token: str, offset: int, timeout: int) -> list:
@@ -84,7 +180,7 @@ class UrllibTransport:
         if not path or path.startswith("/") or ".." in path or "://" in path or "\\" in path:
             raise OSError("Нет связи с Telegram.")
         url = f"https://api.telegram.org/file/bot{token}/{path}"
-        request = urllib.request.Request(url, method="GET")
+        request = self._request.Request(url, method="GET")
         try:
             with self._opener(request, timeout=30) as response:
                 data = response.read(8_000_001)
@@ -95,8 +191,10 @@ class UrllibTransport:
         return data
 
     def _call(self, token: str, method: str, payload: dict, timeout: int) -> dict:
+        import urllib.error
+
         url = f"https://api.telegram.org/bot{token}/{method}"
-        request = urllib.request.Request(
+        request = self._request.Request(
             url,
             data=json.dumps(payload).encode("utf-8"),
             headers={"Content-Type": "application/json"},
@@ -401,7 +499,8 @@ def handle_update(
         _remember(update_id)
         return {"dropped": True, "reason": "not_a_message", "replies": []}
     chat = message.get("chat") if isinstance(message.get("chat"), dict) else {}
-    sender = message.get("from") if isinstance(message.get("from"), dict) else {}
+    raw_sender = message.get("from") if isinstance(message.get("from"), dict) else message.get("from_user")
+    sender = raw_sender if isinstance(raw_sender, dict) else {}
     if chat.get("type") != "private" or sender.get("is_bot"):
         _remember(update_id)
         return {"dropped": True, "reason": "not_private", "replies": []}
@@ -435,6 +534,11 @@ def handle_update(
             "replies": ["Этот бот уже привязан к другому человеку."],
             "model_called": False,
         }
+    forwarded = _save_forward(db, message, text)
+    if forwarded:
+        _remember(update_id)
+        forwarded["chat_id"] = chat_id
+        return forwarded
     file_note = _save_media(db, message, file_loader)
     result = _interpret(db, text, now=moment, allow_model=allow_model, complete=complete, origin="telegram", file_note=file_note)
     _remember(update_id)
@@ -502,6 +606,39 @@ def _remember(update_id: int) -> None:
         data["bot"]["offset"] = max(expected, update_id + 1)
 
     update(mutate)
+
+
+def _channel_title(message: dict) -> str:
+    origin = message.get("forward_origin")
+    if isinstance(origin, dict) and origin.get("type") == "channel":
+        chat = origin.get("chat") if isinstance(origin.get("chat"), dict) else {}
+        return str(chat.get("title") or "канал")
+    chat = message.get("forward_from_chat")
+    if isinstance(chat, dict) and chat.get("type") == "channel":
+        return str(chat.get("title") or "канал")
+    return ""
+
+
+def _save_forward(db, message: dict, text: str) -> dict | None:
+    title = _channel_title(message)
+    if not title:
+        return None
+    body = text.strip()
+    if not body:
+        return {
+            "reason": "forward",
+            "replies": ["В пересланном посте нет текста. Я сохраняю текст."],
+            "model_called": False,
+        }
+    from uchenik.store import add_document
+
+    add_document(db, f"telegram:канал:{title}"[:180], title[:180], body[:8000])
+    db.commit()
+    return {
+        "reason": "forward",
+        "replies": [f"Сохранил пост из канала «{title}»."],
+        "model_called": False,
+    }
 
 
 def _save_media(db, message: dict, file_loader) -> str:
@@ -751,7 +888,7 @@ def start_worker(transport=None) -> bool:
         if _THREAD is not None and _THREAD.is_alive():
             return False
         _STOP.clear()
-        transport = transport or UrllibTransport()
+        transport = transport or AiogramTransport()
         _THREAD = threading.Thread(target=_run, args=(transport,), name="uchenik-telegram", daemon=True)
         _THREAD.start()
         return True
