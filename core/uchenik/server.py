@@ -19,7 +19,8 @@ from uchenik.learn import import_course, import_directory, import_files
 from uchenik.paths import ui_dir
 from uchenik.settings import load_public, save_settings
 from uchenik.store import connect, list_documents, list_tasks, list_turns, search
-from uchenik.telegram_read import clear_api, public_status, save_api
+from uchenik.telegram_face import post as telegram_post
+from uchenik.telegram_face import status as telegram_status
 
 HOST = "127.0.0.1"
 PORT = 8765
@@ -107,7 +108,7 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, {"apps": list_apps(), "snippet": snippet()})
             return
         if parsed.path == "/v1/telegram":
-            self._send(200, public_status())
+            self._send(200, telegram_status())
             return
         if parsed.path == "/v1/capture":
             self._send(200, capture_status())
@@ -214,14 +215,14 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, result)
             return
         if parsed.path == "/v1/telegram":
+            db = connect()
             try:
-                if payload.get("clear"):
-                    result = clear_api()
-                else:
-                    result = save_api(str(payload.get("api_id") or ""), str(payload.get("api_hash") or ""))
+                result = telegram_post(db, payload)
             except ValueError as exc:
                 self._send(400, {"error": str(exc)})
                 return
+            finally:
+                db.close()
             self._send(200, result)
             return
         if parsed.path == "/v1/backup":
@@ -291,6 +292,12 @@ def health() -> dict:
 
 
 def serve(port: int = PORT) -> None:
+    from uchenik.telegram_bot import resume_worker
+
+    try:
+        resume_worker()
+    except Exception:
+        pass
     server = LoopbackServer((HOST, port), Handler)
     print(f"PORT={port}", flush=True)
     server.serve_forever()
