@@ -57,14 +57,16 @@ def write_secret(name: str, payload: bytes) -> Path:
         os.close(fd)
     try:
         tighten(path)
-    except OSError:
+    except Exception as exc:
+        if exc.__class__.__name__ not in {"OSError", "OverflowError", "TypeError", "ValueError", "ArgumentError"} and not isinstance(exc, (OSError, OverflowError, TypeError, ValueError)):
+            raise
         if not sealed:
             try:
                 path.unlink()
             except OSError:
                 pass
             raise ValueError("Не удалось закрыть файл только для текущего пользователя. Секрет не оставлен.") from None
-    if sys.platform == "win32" and not sealed and not is_user_only(path):
+    if sys.platform == "win32" and not sealed and not _user_only_safe(path):
         try:
             path.unlink()
         except OSError:
@@ -100,14 +102,56 @@ def is_private(path: Path) -> bool:
             sealed = path.read_bytes().startswith(SEAL_PREFIX)
         except OSError:
             sealed = False
-        return sealed or is_user_only(path)
+        if sealed:
+            return True
+        return _user_only_safe(path)
     return path.stat().st_mode & 0o077 == 0
 
 
 def is_user_only(path: Path) -> bool:
     if sys.platform != "win32":
         return path.is_file() and not path.is_symlink() and path.stat().st_mode & 0o077 == 0
-    return _dacl_is_current_user(path)
+    user = (os.environ.get("USERNAME") or "").lower()
+    code, output = _icacls(path)
+    lowered = output.lower()
+    if code == 0 and user and user in lowered and "everyone" not in lowered and "authenticated users" not in lowered:
+        return True
+    try:
+        return _dacl_is_current_user(path)
+    except (OSError, OverflowError, TypeError, ValueError):
+        return False
+    except Exception as exc:
+        if exc.__class__.__name__ != "ArgumentError":
+            raise
+        return False
+
+
+def _icacls(path: Path, *args: str) -> tuple[int, str]:
+    import subprocess
+
+    try:
+        completed = subprocess.run(
+            ["icacls", str(path), *args],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError:
+        return 1, ""
+    return completed.returncode, (completed.stdout or "") + (completed.stderr or "")
+
+
+def _grant_with_icacls(path: Path) -> bool:
+    user = os.environ.get("USERNAME") or ""
+    if not user:
+        return False
+    if _icacls(path, "/inheritance:r")[0] != 0:
+        return False
+    if _icacls(path, "/grant:r", f"{user}:(R,W)")[0] != 0:
+        return False
+    for name in ("Everyone", "Users", "Authenticated Users", "Administrators", "SYSTEM"):
+        _icacls(path, "/remove", name)
+    return True
 
 
 def tighten(path: Path) -> None:
@@ -127,7 +171,11 @@ def _seal(payload: bytes) -> tuple[bytes, bool]:
         return payload, False
     try:
         return SEAL_PREFIX + _dpapi_encrypt(payload), True
-    except OSError:
+    except (OSError, OverflowError, TypeError, ValueError):
+        return payload, False
+    except Exception as exc:
+        if exc.__class__.__name__ != "ArgumentError":
+            raise
         return payload, False
 
 
@@ -182,6 +230,8 @@ def _dpapi(data: bytes, *, protect: bool) -> bytes:
 
 
 def _grant_only_current_user(path: Path) -> None:
+    if _grant_with_icacls(path):
+        return
     import ctypes
     from ctypes import wintypes
 
@@ -268,13 +318,31 @@ def _dacl_is_current_user(path: Path) -> bool:
         del holder
 
 
+def _user_only_safe(path: Path) -> bool:
+    try:
+        return is_user_only(path)
+    except Exception:
+        return False
+
+
+def _pointer_size():
+    import ctypes
+
+    return ctypes.c_uint64 if ctypes.sizeof(ctypes.c_void_p) == 8 else ctypes.c_uint32
+
+
 def _current_sid(advapi32, kernel32):
     import ctypes
     from ctypes import wintypes
 
-    kernel32.GetCurrentProcess.restype = ctypes.c_void_p
-    kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+    # Псевдодескриптор процесса — это -1. В знаковый HANDLE он не влезает.
+    wide = _pointer_size()
+    kernel32.GetCurrentProcess.argtypes = []
+    kernel32.GetCurrentProcess.restype = wide
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
     kernel32.CloseHandle.restype = wintypes.BOOL
+    advapi32.OpenProcessToken.argtypes = [wide, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)]
+    advapi32.OpenProcessToken.restype = wintypes.BOOL
     token = wintypes.HANDLE()
     if not advapi32.OpenProcessToken(kernel32.GetCurrentProcess(), 0x0008, ctypes.byref(token)):
         raise OSError("SID")
