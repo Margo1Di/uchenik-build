@@ -261,8 +261,20 @@ document.getElementById("backup-restore").onclick = async () => {
 };
 document.getElementById("update-check").onclick = async () => {
   const box = document.getElementById("backup-status");
+  const download = document.getElementById("update-download");
+  download.hidden = true;
   try {
     const result = await api("/v1/backup", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ check: true }) });
+    box.textContent = result.summary;
+    download.hidden = !result.can_download;
+  } catch (error) {
+    box.textContent = error.message;
+  }
+};
+document.getElementById("update-download").onclick = async () => {
+  const box = document.getElementById("backup-status");
+  try {
+    const result = await api("/v1/backup", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ download: true }) });
     box.textContent = result.summary;
   } catch (error) {
     box.textContent = error.message;

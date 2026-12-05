@@ -9,7 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 from uchenik import __version__
-from uchenik.backup import check_update, create_backup, list_backups, restore_backup
+from uchenik.backup import create_backup, list_backups, restore_backup
 from uchenik.browser import open_course, read_course, read_open_page
 from uchenik.capture import capture_once, start_recording, status as capture_status, stop_recording
 from uchenik.connect import connect_app, list_apps, snippet, undo_app
@@ -20,6 +20,7 @@ from uchenik.paths import ui_dir
 from uchenik.settings import load_public, save_settings
 from uchenik.store import connect, list_documents, list_tasks, list_turns, search
 from uchenik.telegram_read import clear_api, public_status, save_api
+from uchenik.update_source import check_update, download_update
 
 HOST = "127.0.0.1"
 PORT = 8765
@@ -230,6 +231,9 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if payload.get("check"):
                 self._send(200, check_update())
+                return
+            if payload.get("download"):
+                self._send(200, download_update())
                 return
             self._send(200, create_backup())
             return

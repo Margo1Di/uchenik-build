@@ -178,6 +178,13 @@ jobs:
       - name: Make icons
         shell: bash
         run: npx tauri icon src-tauri/icons/icon.png -o src-tauri/icons
+      - name: Record signing readiness
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Сертификат не покупается. Скрипт пишет только да/нет и не печатает значения.
+          # Если позже в секретах появятся APPLE_* или WINDOWS_CERTIFICATE, Tauri подпишет сборку сам.
+          python probes/signing-status.py > signing-status.json
       - name: Build unsigned installer
         shell: bash
         run: npx tauri build --bundles ${{ matrix.bundles }}
@@ -212,6 +219,7 @@ jobs:
           path: |
             measure-source.json
             measure-frozen.json
+            signing-status.json
             app-window.png
             app-connect.png
             window-list.txt
