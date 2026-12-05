@@ -110,12 +110,12 @@ jobs:
           - os: macos-15
             target: aarch64-apple-darwin
             sep: ":"
-            bundles: dmg
+            bundles: dmg,app
             installer: Uchenik_VERSION_mac-apple-silicon.dmg
           - os: macos-15-intel
             target: x86_64-apple-darwin
             sep: ":"
-            bundles: dmg
+            bundles: dmg,app
             installer: Uchenik_VERSION_mac-intel.dmg
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
@@ -222,6 +222,8 @@ jobs:
             signing-status.json
             app-window.png
             app-connect.png
+            app-learning.png
+            app-settings.png
             window-list.txt
       - name: Upload installer
         uses: actions/upload-artifact@v4

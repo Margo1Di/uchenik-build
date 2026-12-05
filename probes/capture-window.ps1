@@ -1,15 +1,15 @@
-# Снимок настоящего окна после тихой установки. Ошибка снимка не роняет сборку.
-$ErrorActionPreference = "Continue"
+# Снимок настоящего окна после тихой установки. Пустой кадр роняет сборку.
+$ErrorActionPreference = "Stop"
 $setup = Get-ChildItem -Path "src-tauri\target\release\bundle" -Filter "*.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
 if (-not $setup) {
   Write-Output "no setup"
-  exit 0
+  exit 1
 }
 Write-Output "setup $($setup.FullName)"
 $install = Start-Process -FilePath $setup.FullName -ArgumentList "/S" -PassThru
 if (-not $install.WaitForExit(120000)) {
   Write-Output "install timeout"
-  exit 0
+  exit 1
 }
 Start-Sleep -Seconds 2
 $roots = @($env:LOCALAPPDATA, $env:ProgramFiles, ${env:ProgramFiles(x86)}) | Where-Object { $_ }
@@ -22,7 +22,7 @@ foreach ($root in $roots) {
 }
 if (-not $exe) {
   Write-Output "no installed exe"
-  exit 0
+  exit 1
 }
 Write-Output "exe $($exe.FullName)"
 Start-Process -FilePath $exe.FullName | Out-Null
@@ -35,16 +35,34 @@ $graphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bound
 $out = Join-Path (Get-Location) "app-window.png"
 $bmp.Save($out, [System.Drawing.Imaging.ImageFormat]::Png)
 Write-Output "saved $out $($bounds.Width)x$($bounds.Height)"
+if ((Get-Item $out).Length -lt 20000) {
+  Write-Output "SCREENSHOT_TOO_SMALL $out"
+  exit 1
+}
 Get-Process | Where-Object { $_.ProcessName -match "uchenik" } | Stop-Process -Force -ErrorAction SilentlyContinue
 Start-Sleep -Seconds 1
-$env:UCHENIK_START_PAGE = "connect"
-Start-Process -FilePath $exe.FullName | Out-Null
-Start-Sleep -Seconds 8
-$bmp2 = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
-$graphics2 = [System.Drawing.Graphics]::FromImage($bmp2)
-$graphics2.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
-$out2 = Join-Path (Get-Location) "app-connect.png"
-$bmp2.Save($out2, [System.Drawing.Imaging.ImageFormat]::Png)
-Write-Output "saved $out2"
+function Save-Page([string]$Page, [string]$FileName) {
+  Get-Process | Where-Object { $_.ProcessName -match "uchenik" } | Stop-Process -Force -ErrorAction SilentlyContinue
+  Start-Sleep -Seconds 1
+  $env:UCHENIK_START_PAGE = $Page
+  Start-Process -FilePath $exe.FullName | Out-Null
+  Start-Sleep -Seconds 8
+  $shot = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
+  $pen = [System.Drawing.Graphics]::FromImage($shot)
+  $pen.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+  $path = Join-Path (Get-Location) $FileName
+  $shot.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
+  $pen.Dispose()
+  $shot.Dispose()
+  $length = (Get-Item $path).Length
+  Write-Output "saved $path $length"
+  if ($length -lt 20000) {
+    Write-Output "SCREENSHOT_TOO_SMALL $path"
+    exit 1
+  }
+}
+Save-Page "connect" "app-connect.png"
+Save-Page "learning" "app-learning.png"
+Save-Page "settings" "app-settings.png"
 Get-Process | Where-Object { $_.ProcessName -match "uchenik" } | Stop-Process -Force -ErrorAction SilentlyContinue
 exit 0

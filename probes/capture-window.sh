@@ -2,7 +2,7 @@
 # Снимок окна Ученика. Старые запросы системы закрываем до запуска.
 # Новый запрос локальной сети или чёрный кадр роняют шаг.
 set -euo pipefail
-APP=$(find src-tauri/target/release/bundle/macos -name '*.app' -type d | head -n 1)
+APP=$(find src-tauri/target -path '*/bundle/macos/*.app' -type d 2>/dev/null | awk 'NR==1 { print; exit }') || true
 if [ -z "${APP}" ]; then
   echo "no app bundle"
   exit 1
@@ -92,35 +92,40 @@ if len(data) < 20000 or width < 800 or height < 500:
     sys.exit(5)
 PY
 
-osascript -e 'tell application "Ученик" to quit' >/dev/null 2>&1 || true
-pkill -f uchenik-core || true
-sleep 1
 BIN="${APP}/Contents/MacOS/uchenik"
 if [ ! -x "${BIN}" ]; then
-  BIN=$(find "${APP}/Contents/MacOS" -type f -perm -111 | head -n 1)
+  BIN=$(find "${APP}/Contents/MacOS" -type f -perm -111 | awk 'NR==1 { print; exit }') || true
 fi
-echo "connect via ${BIN}"
-UCHENIK_START_PAGE=connect "${BIN}" >/tmp/uchenik-connect.log 2>&1 &
-sleep 8
-/tmp/list-windows > window-list.txt 2>/tmp/list-windows.err || true
-if awk -F '\t' 'BEGIN{bad=0} tolower($3)=="python" || index(tolower($0), "local network") || index(tolower($0), "allow \"python\"") || index($0, "найти устройства") || $3=="UserNotificationCenter" {bad=1} END{exit !bad}' window-list.txt; then
-  echo "LOCAL_NETWORK_PROMPT"
-  exit 2
-fi
-screencapture -x app-connect.png
-cp app-connect.png /tmp/app-connect-src.png
-python3 - <<'PY'
-import pathlib, sys
-src = pathlib.Path("/tmp/app-connect-src.png")
-path = pathlib.Path("app-connect.png")
-if not path.exists() and src.exists():
-    path.write_bytes(src.read_bytes())
+
+shot_page() {
+  local page="$1"
+  local file="$2"
+  osascript -e 'tell application "Ученик" to quit' >/dev/null 2>&1 || true
+  pkill -f uchenik-core || true
+  sleep 1
+  echo "${page} via ${BIN}"
+  UCHENIK_START_PAGE="${page}" "${BIN}" >/tmp/uchenik-"${page}".log 2>&1 &
+  sleep 8
+  /tmp/list-windows > window-list.txt 2>/tmp/list-windows.err || true
+  if awk -F '\t' 'BEGIN{bad=0} tolower($3)=="python" || index(tolower($0), "local network") || index(tolower($0), "allow \"python\"") || index($0, "найти устройства") || $3=="UserNotificationCenter" {bad=1} END{exit !bad}' window-list.txt; then
+    echo "LOCAL_NETWORK_PROMPT"
+    exit 2
+  fi
+  screencapture -x "${file}"
+  SHOT_FILE="${file}" python3 - <<'PY'
+import os, pathlib, sys
+path = pathlib.Path(os.environ["SHOT_FILE"])
 data = path.read_bytes()
-print(f"connect png {len(data)}")
+print(f"{path.name} {len(data)}")
 if data[:8] != b"\x89PNG\r\n\x1a\n" or len(data) < 20000:
-    print("CONNECT_SCREEN_TOO_SMALL")
+    print("SCREEN_TOO_SMALL")
     sys.exit(6)
 PY
+}
+
+shot_page connect app-connect.png
+shot_page learning app-learning.png
+shot_page settings app-settings.png
 pkill -f uchenik-core || true
 osascript -e 'tell application "Ученик" to quit' >/dev/null 2>&1 || true
 echo "capture ok"
