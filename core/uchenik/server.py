@@ -318,7 +318,6 @@ class Handler(BaseHTTPRequestHandler):
             if payload.get("confirmation") is not True:
                 self._send(400, {"error": "Выход нужно подтвердить."})
                 return
-            from uchenik.capture import stop_recording
             from uchenik.lifecycle import append_event, request_stop
 
             try:
