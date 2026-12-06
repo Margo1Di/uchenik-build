@@ -5,8 +5,10 @@ import mimetypes
 import os
 import socket
 import socketserver
+import tempfile
 import threading
 import time
+from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 
@@ -14,7 +16,7 @@ from uchenik import __version__
 from uchenik.backup import create_backup, list_backups, restore_backup
 from uchenik.browser import open_course, read_course, read_open_page
 from uchenik.capture import ask_screen, capture_once, remember_moment, start_recording, status as capture_status, stop_recording
-from uchenik.connect import connect_app, connect_vscode_bundle, list_apps, open_install, snippet, undo_app
+from uchenik.connect import handle_request, list_apps, snippet
 from uchenik.mcp_http import handle as mcp_http
 from uchenik.dialogue import MODEL_CALLS
 from uchenik.kurs import adopt, drop, entered, open_cabinet, set_pause, view as kurs_view
@@ -128,6 +130,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         if parsed.path == "/v1/voice":
             self._send(200, voice_status())
+            return
+        if parsed.path == "/v1/integrations":
+            self._send(200, {"apps": list_apps()})
             return
         if parsed.path == "/v1/connect":
             self._send(200, {"apps": list_apps(), "snippet": snippet()})
@@ -304,16 +309,13 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, mcp_http(payload))
             return
         if parsed.path == "/v1/connect":
-            if payload.get("vscode"):
-                self._send(200, connect_vscode_bundle())
-                return
-            if payload.get("install"):
-                self._send(200, open_install(str(payload.get("install"))))
-                return
-            app_id = str(payload.get("id") or "")
-            result = undo_app(app_id) if payload.get("undo") else connect_app(app_id)
-            self._send(200, result)
+            self._send(200, handle_request(payload))
             return
+        if parsed.path.startswith("/v1/integrations/") and parsed.path.endswith("/prepare"):
+            parts = [part for part in parsed.path.split("/") if part]
+            if len(parts) == 4:
+                self._send(200, handle_request({"id": parts[2]}))
+                return
         if parsed.path == "/v1/telegram":
             db = connect()
             try:
@@ -504,5 +506,14 @@ def serve(port: int | None = None) -> None:
             chosen = int(raw)
     _watch_parent()
     server = LoopbackServer((HOST, chosen), Handler)
+    _publish_port(int(server.server_address[1]))
     print(f"PORT={chosen}", flush=True)
     server.serve_forever()
+
+
+def _publish_port(port: int) -> None:
+    try:
+        path = Path(tempfile.gettempdir()) / "uchenik-port.txt"
+        path.write_text(str(port), encoding="utf-8")
+    except OSError:
+        return
