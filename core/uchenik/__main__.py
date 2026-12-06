@@ -54,6 +54,9 @@ def measure() -> int:
 
 
 def main() -> None:
+    # Не спрашивать системный прокси: на macOS это запрос локальной сети.
+    os.environ["NO_PROXY"] = "*"
+    os.environ["no_proxy"] = "*"
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     args = sys.argv[1:]

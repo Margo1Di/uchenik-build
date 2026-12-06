@@ -51,6 +51,11 @@ class LoopbackServer(ThreadingHTTPServer):
     allow_reuse_address = 1
 
     def server_bind(self) -> None:
+        host, port = self.server_address[:2]
+        # Пустой адрес и 0.0.0.0 на macOS — это входящая локальная сеть и системный запрос.
+        if host in {"", "0.0.0.0", "::", "::0"}:
+            host = "127.0.0.1"
+            self.server_address = (host, port)
         socketserver.TCPServer.server_bind(self)
         host = self.server_address[0]
         if host != "127.0.0.1":

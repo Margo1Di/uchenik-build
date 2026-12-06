@@ -157,7 +157,12 @@ fn main() {
         .invoke_handler(tauri::generate_handler![pick_folder])
         .setup(|app| {
             if !cfg!(debug_assertions) {
-                let command = app.shell().sidecar("uchenik-core").map_err(|err| std::io::Error::other(err.to_string()))?;
+                let command = app
+                    .shell()
+                    .sidecar("uchenik-core")
+                    .map_err(|err| std::io::Error::other(err.to_string()))?
+                    .env("NO_PROXY", "*")
+                    .env("no_proxy", "*");
                 let (_events, child) = command.spawn().map_err(|err| std::io::Error::other(err.to_string()))?;
                 std::mem::forget(child);
                 if !wait_for_core() {

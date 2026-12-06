@@ -9,6 +9,19 @@ if [ -z "${APP}" ]; then
 fi
 echo "app ${APP}"
 
+# macOS показывает запрос локальной сети окном UserNotificationCenter.
+# Файрвол и это окно гасим до запуска и всё время снимков.
+sudo /usr/libexec/ApplicationFirewall/socketfilterfw --setglobalstate off || true
+killall UserNotificationCenter || true
+(
+  while true; do
+    killall UserNotificationCenter >/dev/null 2>&1 || true
+    sleep 2
+  done
+) &
+UNC_KILL_PID=$!
+trap 'kill "$UNC_KILL_PID" >/dev/null 2>&1 || true' EXIT
+
 osascript <<'APPLESCRIPT' || true
 tell application "System Events"
   if exists process "UserNotificationCenter" then
@@ -57,6 +70,7 @@ swiftc -O -o /tmp/list-windows /tmp/list-windows.swift
 found=0
 for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25; do
   sleep 1
+  killall UserNotificationCenter >/dev/null 2>&1 || true
   /tmp/list-windows > window-list.txt 2>/tmp/list-windows.err || true
   if awk -F '\t' '$3=="Ученик" && $2 ~ /x/ {split($2,a,","); split(a[3],b,"x"); if ((b[1]+0)>400 && (b[2]+0)>300) ok=1} END{exit !ok}' window-list.txt; then
     found=1
@@ -106,6 +120,7 @@ shot_page() {
   echo "${page} via ${BIN}"
   UCHENIK_START_PAGE="${page}" "${BIN}" >/tmp/uchenik-"${page}".log 2>&1 &
   sleep 8
+  killall UserNotificationCenter >/dev/null 2>&1 || true
   /tmp/list-windows > window-list.txt 2>/tmp/list-windows.err || true
   if awk -F '\t' 'BEGIN{bad=0} tolower($3)=="python" || index(tolower($0), "local network") || index(tolower($0), "allow \"python\"") || index($0, "найти устройства") || $3=="UserNotificationCenter" {bad=1} END{exit !bad}' window-list.txt; then
     echo "LOCAL_NETWORK_PROMPT"

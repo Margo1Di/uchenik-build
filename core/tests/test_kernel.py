@@ -96,6 +96,10 @@ class KernelTests(unittest.TestCase):
             self.assertEqual(server.server_name, "127.0.0.1")
             self.assertEqual(server.server_address[0], "127.0.0.1")
             server.server_close()
+            for host in ("", "0.0.0.0"):
+                opened = LoopbackServer((host, 0), BaseHTTPRequestHandler)
+                self.assertEqual(opened.server_address[0], "127.0.0.1")
+                opened.server_close()
         finally:
             socket.getfqdn = original
 
