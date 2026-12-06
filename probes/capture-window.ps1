@@ -22,15 +22,15 @@ if ($env:OLD_SETUP -and (Test-Path $env:OLD_SETUP)) {
   Start-Process -FilePath $oldExe.FullName | Out-Null
   Start-Sleep -Seconds 8
   $oldDir = $oldExe.DirectoryName
-  Get-CimInstance Win32_Process | ForEach-Object {
+  $oldPids = @(Get-CimInstance Win32_Process | ForEach-Object {
     $exePath = $_.ExecutablePath
     if (-not $exePath) { return }
     if (-not $exePath.StartsWith($oldDir, [System.StringComparison]::OrdinalIgnoreCase)) { return }
     $cmd = $_.CommandLine
     if ($cmd -and ($cmd -match '(?i)(^|\s)mcp(\s|$)')) { return }
     if ($_.Name -match 'mcp') { return }
-    $oldPids += $_.ProcessId
-  }
+    $_.ProcessId
+  })
   if ($oldPids.Count -lt 1) {
     Write-Output "OLD_NOT_RUNNING"
     exit 1

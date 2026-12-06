@@ -1,7 +1,7 @@
-; Папка установки — латиницей. Имя окна остаётся «Ученик».
-; Перед заменой файлов гасим окно и ядро по PID из runtime/instance.json.
-; Сборки 0.1.9 без этого файла — только по пути exe внутри папки установки.
-; Процессы mcp не трогаем. Данные в APPDATA не стираем.
+; Latin install folder. The window title stays the product name.
+; Before files are replaced, stop the window and core by PID from runtime/instance.json.
+; 0.1.9 has no such file: stop only an exe whose path is inside the install folder.
+; Never stop a process whose name or command line is mcp. Do not delete APPDATA.
 !macro NSIS_HOOK_PREINSTALL
   StrCpy $INSTDIR "$LOCALAPPDATA\Uchenik"
   SetOutPath $INSTDIR
@@ -12,7 +12,7 @@
   FileWrite $R8 "  if ($$name -match 'mcp') { return $$true }$\r$\n"
   FileWrite $R8 "  if ($$cmd -and ($$cmd -match '(?i)(^|\s)mcp(\s|$$)')) { return $$true }$\r$\n"
   FileWrite $R8 "  return $$false$\r$\n"
-  FileWrite $R8 "}$\r$\n"
+  FileWrite $R8 "} #c1$\r$\n"
   FileWrite $R8 "$$dirs = New-Object System.Collections.Generic.List[string]$\r$\n"
   FileWrite $R8 "$$latin = Join-Path $$env:LOCALAPPDATA 'Uchenik'$\r$\n"
   FileWrite $R8 "$$dirs.Add($$latin)$\r$\n"
@@ -33,8 +33,8 @@
   FileWrite $R8 "    if (-not $$w) { continue }$\r$\n"
   FileWrite $R8 "    if (Is-Mcp $$w.Name $$w.CommandLine) { continue }$\r$\n"
   FileWrite $R8 "    Stop-Process -Id $$w.ProcessId -Force -ErrorAction SilentlyContinue$\r$\n"
-  FileWrite $R8 "  }$\r$\n"
-  FileWrite $R8 "}$\r$\n"
+  FileWrite $R8 "  } #c2$\r$\n"
+  FileWrite $R8 "} #c3$\r$\n"
   FileWrite $R8 "foreach ($$w in (Get-CimInstance Win32_Process)) {$\r$\n"
   FileWrite $R8 "  $$exe = $$w.ExecutablePath$\r$\n"
   FileWrite $R8 "  if (-not $$exe) { continue }$\r$\n"
@@ -42,11 +42,11 @@
   FileWrite $R8 "  foreach ($$d in $$dirs) {$\r$\n"
   FileWrite $R8 "    $$prefix = $$d.TrimEnd('\') + '\'$\r$\n"
   FileWrite $R8 "    if ($$exe.StartsWith($$prefix, [System.StringComparison]::OrdinalIgnoreCase)) { $$hit = $$true }$\r$\n"
-  FileWrite $R8 "  }$\r$\n"
+  FileWrite $R8 "  } #c4$\r$\n"
   FileWrite $R8 "  if (-not $$hit) { continue }$\r$\n"
   FileWrite $R8 "  if (Is-Mcp $$w.Name $$w.CommandLine) { continue }$\r$\n"
   FileWrite $R8 "  Stop-Process -Id $$w.ProcessId -Force -ErrorAction SilentlyContinue$\r$\n"
-  FileWrite $R8 "}$\r$\n"
+  FileWrite $R8 "} #c5$\r$\n"
   FileWrite $R8 "if (Test-Path -LiteralPath $$oldDir) { Remove-Item -LiteralPath $$oldDir -Recurse -Force -ErrorAction SilentlyContinue }$\r$\n"
   FileClose $R8
   ExecWait '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "$TEMP\uchenik-stop.ps1"'
