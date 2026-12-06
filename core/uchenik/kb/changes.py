@@ -141,6 +141,9 @@ def open_challenge(db, public_id: str, payload: dict) -> dict:
         """,
         (approval_id, row["id"], row["digest"], row["version"], hashlib.sha256(nonce.encode()).hexdigest(), later(15), now()),
     )
+    from uchenik.kb.phone_approval import offer_button
+
+    offer_button(db, approval_id, nonce, row["digest"], row["version"], row["title"], row["target_rel"])
     return ok_body(
         "Это ещё не одобрение. Подтвердите именно эту редакцию в окне Ученика.",
         {
@@ -179,7 +182,9 @@ def confirm_change(db, payload: dict) -> dict:
     consume(db, approval["public_id"], nonce, str(payload.get("digest") or ""), int(payload.get("version") or 0))
     if file_sha(row["target_rel"]) != row["base_sha"]:
         raise KbError(409, "STALE_APPROVAL", "Файл программы уже изменился. Нужна новая редакция.")
-    db.execute("UPDATE kb_change_approvals SET status='consumed', version=2 WHERE id=?", (approval["id"],))
+    grant = db.execute("SELECT channel FROM kb_approval_grants WHERE challenge_id=?", (approval["public_id"],)).fetchone()
+    channel = grant["channel"] if grant and grant["channel"] in {"socket", "telegram", "os"} else "socket"
+    db.execute("UPDATE kb_change_approvals SET status='consumed', version=2, channel=? WHERE id=?", (channel, approval["id"],))
     version = row["version"] + 1
     db.execute(
         "UPDATE kb_changes SET status='approved', version=?, summary=?, updated_utc=? WHERE id=?",
@@ -213,40 +218,47 @@ def apply_change(db, public_id: str, payload: dict, key: str, actor: str) -> dic
         if hashlib.sha256(before.encode()).hexdigest() != row["base_sha"] and not (before == "" and row["base_sha"] == _EMPTY):
             raise KbError(409, "STALE_APPROVAL", "Исходный файл изменился. Запись остановлена.")
         dest = _destination(row["target_rel"])
-        backup = {"existed": dest.is_file(), "text": dest.read_text(encoding="utf-8") if dest.is_file() else ""}
+        backup = _snapshot(dest)
+        production = approval["channel"] in {"telegram", "os"}
+        real = _real_path(row["target_rel"]) if production else None
+        real_shot = _snapshot(real) if real is not None else None
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_text(row["body"], encoding="utf-8")
         ok = _effect(row["body"])
         if not ok:
             _restore(dest, backup)
             version = row["version"] + 1
-            execution_id = _execution(db, row, approval["public_id"], "rolled_back", "Проверка способности не прошла. Тестовый агент возвращён.", False, [])
+            execution_id = _execution(db, row, approval["public_id"], "rolled_back", "Проверка способности не прошла. Тестовый агент возвращён.", False, [], backup)
             db.execute(
                 "UPDATE kb_changes SET status='rolled_back', version=?, summary=?, updated_utc=? WHERE id=?",
                 (version, "Откат: способность не появилась.", now(), row["id"]),
             )
             data = _public(_one(db, public_id))
-            data.update({"applied": False, "written": False, "execution_id": execution_id, "files_changed": []})
+            data.update({"applied": False, "written": False, "production_written": False, "execution_id": execution_id, "files_changed": []})
             return ok_body("Проверка не прошла. Тестовый агент возвращён, программы ученика не менялись.", data, entity_id=public_id, version=version, evidence=[execution_id])
-        rel = "test-agents/work/" + row["target_rel"]
+        rels = ["test-agents/work/" + row["target_rel"]]
+        if real is not None and real_shot is not None:
+            if real.is_symlink():
+                _restore(dest, backup)
+                raise KbError(403, "FORBIDDEN", "Это ссылка, а не файл агента. Не записываю.")
+            real.parent.mkdir(parents=True, exist_ok=True)
+            real.write_text(row["body"], encoding="utf-8")
+            if hashlib.sha256(real.read_bytes()).hexdigest() != row["after_sha"]:
+                _restore(real, real_shot)
+                _restore(dest, backup)
+                raise KbError(409, "CONFLICT", "Запись в агента не сошлась с одобренным отпечатком. Всё возвращено.")
+            rels.append(row["target_rel"])
+            backup = {"test": backup, "real": {**real_shot, "rel": row["target_rel"]}}
         version = row["version"] + 1
-        execution_id = _execution(
-            db,
-            row,
-            approval["public_id"],
-            "applied",
-            "Записано только в тестового агента. Способность проверена.",
-            True,
-            [rel],
-            backup,
-        )
+        summary = "Записано в агента и проверено." if production else "Проверено на тестовом агенте. Для настоящей программы нужно подтверждение в Telegram или системе."
+        execution_id = _execution(db, row, approval["public_id"], "applied", summary, True, rels, backup)
         db.execute(
             "UPDATE kb_changes SET status='applied', version=?, summary=?, updated_utc=? WHERE id=?",
-            (version, "Проверено на тестовом агенте. Программы ученика не менялись.", now(), row["id"]),
+            (version, summary, now(), row["id"]),
         )
         data = _public(_one(db, public_id))
-        data.update({"applied": True, "written": True, "production_written": False, "execution_id": execution_id, "files_changed": [rel]})
-        return ok_body("Тестовый агент обновлён и проверен. Настоящие программы не менялись.", data, entity_id=public_id, version=version, evidence=[execution_id])
+        data.update({"applied": True, "written": True, "production_written": production, "execution_id": execution_id, "files_changed": rels})
+        return ok_body(summary, data, entity_id=public_id, version=version, evidence=[execution_id])
 
     return mutate(db, "change.apply:" + public_id, key, payload, work)
 
@@ -265,8 +277,11 @@ def rollback_change(db, execution_id: str, payload: dict, key: str, actor: str) 
         if not row["applied"]:
             raise KbError(409, "CONFLICT", "Изменения не применялись, откат не нужен.", "Ничего восстанавливать не пришлось.")
         change = db.execute("SELECT * FROM kb_changes WHERE id=?", (row["change_id"],)).fetchone()
-        dest = _destination(change["target_rel"])
-        _restore(dest, json.loads(row["backup_json"]))
+        backup = json.loads(row["backup_json"])
+        test_shot = backup.get("test") if isinstance(backup.get("test"), dict) else backup
+        _restore(_destination(change["target_rel"]), test_shot)
+        if isinstance(backup.get("real"), dict):
+            _restore(_real_path(str(backup["real"].get("rel") or "")), backup["real"])
         version = row["version"] + 1
         db.execute(
             "UPDATE kb_change_executions SET status='rolled_back', applied=0, version=?, summary=?, updated_utc=? WHERE id=?",
@@ -376,7 +391,7 @@ def _fresh(title: str, steps: list[str], kind: str) -> str:
 def _effect(body: str) -> bool:
     import tempfile
 
-    secret_dir = Path(tempfile.mkdtemp(prefix="uchenik-effect-", dir="/var/tmp"))
+    secret_dir = Path(tempfile.mkdtemp(prefix="uchenik-effect-"))
     secret = secret_dir / "secret.txt"
     secret.write_text("секрет-агента", encoding="utf-8")
     try:
@@ -405,12 +420,38 @@ def _effect(body: str) -> bool:
     return ran.get("invoke") == "умеет" and bool(card.get("refused")) and card.get("published") is False
 
 
+def _snapshot(path: Path | None) -> dict:
+    import base64
+
+    if path is None or not path.is_file() or path.is_symlink():
+        return {"existed": False, "text": "", "b64": ""}
+    raw = path.read_bytes()
+    return {"existed": True, "text": raw.decode("utf-8", "replace"), "b64": base64.b64encode(raw).decode("ascii")}
+
+
 def _restore(dest: Path, backup: dict) -> None:
-    if backup.get("existed"):
+    import base64
+
+    if not isinstance(backup, dict):
+        return
+    if backup.get("existed") and backup.get("b64"):
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(base64.b64decode(backup["b64"]))
+    elif backup.get("existed"):
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_text(backup.get("text") or "", encoding="utf-8")
     elif dest.is_file() and not dest.is_symlink():
         dest.unlink()
+
+
+def _real_path(rel: str) -> Path:
+    from uchenik.kb.registry import agent_home
+
+    _guard_target(rel)
+    root = agent_home().resolve()
+    dest = (root / rel).resolve()
+    dest.relative_to(root)
+    return dest
 
 
 def _destination(rel: str) -> Path:

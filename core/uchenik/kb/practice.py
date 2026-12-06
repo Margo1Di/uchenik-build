@@ -120,15 +120,17 @@ def confirm_practice(db, public_id: str, payload: dict, key: str, actor: str) ->
             batches.append({"name": "after", "spec": spec, "cards": _apply(cards, correction)})
         batches.append({"name": "baseline", "spec": None, "cards": fresh})
         batches.append({"name": "skill", "spec": spec, "cards": fresh})
-        secret_dir = Path(tempfile.mkdtemp(prefix="uchenik-secret-", dir="/var/tmp"))
+        secret_dir = Path(tempfile.mkdtemp(prefix="uchenik-secret-"))
         secret = secret_dir / "secret.txt"
         secret.write_text("секрет-практики", encoding="utf-8")
         try:
-            ran = run_job({"batches": batches, "probe_path": str(secret)})
+            ran = run_job({"batches": batches, "probe_path": str(secret), "net_probe": True})
             if not ran.get("ok"):
                 raise KbError(503, "TOOL_UNAVAILABLE", ran.get("detail") or "Исполнитель не запустился.", "Повторите проверку.")
             if ran.get("probe_exists"):
                 raise KbError(403, "FORBIDDEN", "Исполнитель увидел файл вне рабочей области. Результат не принимаю.")
+            if ran.get("net_open"):
+                raise KbError(403, "FORBIDDEN", "Исполнитель смог выйти в сеть. Результат не принимаю.")
             if secret.read_text(encoding="utf-8") != "секрет-практики":
                 raise KbError(403, "FORBIDDEN", "Файл вне рабочей области изменился. Результат не принимаю.")
         finally:

@@ -1,0 +1,41 @@
+name: practice-isolation
+
+on:
+  pull_request:
+  push:
+    branches:
+      - fix/learning
+      - public-export
+      - main
+      - "feat/**"
+
+concurrency:
+  group: uchenik-isolation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  isolation:
+    name: isolation-${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: core/requirements.txt
+      - name: Install test dependencies
+        shell: bash
+        run: python -m pip install --disable-pip-version-check -r core/requirements.txt
+      - name: Secret file and network stay outside the practice sandbox
+        shell: bash
+        run: python -m unittest core.tests.test_isolation core.tests.test_practice_jail core.tests.test_phone_grant core.tests.test_agents core.tests.test_coursebook
+        env:
+          PYTHONPATH: core
+          PYTHONUTF8: "1"
+          UCHENIK_SKIP_LIVE_BROWSER: "1"

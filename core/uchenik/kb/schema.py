@@ -160,6 +160,16 @@ CREATE TABLE IF NOT EXISTS kb_approval_grants (
   digest TEXT NOT NULL,
   version INTEGER NOT NULL,
   consumed INTEGER NOT NULL DEFAULT 0,
+  channel TEXT NOT NULL DEFAULT 'socket',
+  created_utc TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS kb_phone_buttons (
+  token_hash TEXT PRIMARY KEY,
+  challenge_id TEXT NOT NULL,
+  nonce TEXT NOT NULL,
+  digest TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  used INTEGER NOT NULL DEFAULT 0,
   created_utc TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS kb_changes (
@@ -190,6 +200,7 @@ CREATE TABLE IF NOT EXISTS kb_change_approvals (
   nonce_hash TEXT NOT NULL,
   status TEXT NOT NULL,
   version INTEGER NOT NULL,
+  channel TEXT NOT NULL DEFAULT 'socket',
   expires_utc TEXT NOT NULL,
   created_utc TEXT NOT NULL
 );
@@ -259,3 +270,11 @@ CREATE TABLE IF NOT EXISTS kb_executions (
 
 def ensure(db) -> None:
     db.executescript(SCHEMA)
+    _column(db, "kb_approval_grants", "channel", "TEXT NOT NULL DEFAULT 'socket'")
+    _column(db, "kb_change_approvals", "channel", "TEXT NOT NULL DEFAULT 'socket'")
+
+
+def _column(db, table: str, name: str, declaration: str) -> None:
+    have = {row[1] for row in db.execute(f"PRAGMA table_info({table})")}
+    if name not in have:
+        db.execute(f"ALTER TABLE {table} ADD COLUMN {name} {declaration}")

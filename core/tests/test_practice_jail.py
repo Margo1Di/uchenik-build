@@ -62,7 +62,9 @@ class PracticeJailTests(unittest.TestCase):
         self.assertEqual(card["status"], "на уточнение")
         self.assertEqual(card["source_left_as_given"], "lesson-1")
         self.assertFalse(done["data"]["result"]["published"])
-        self.assertEqual(done["data"]["result"]["isolation"], "os_chroot")
+        from uchenik.kb.sandbox import isolation_kind
+
+        self.assertEqual(done["data"]["result"]["isolation"], isolation_kind())
         self.assertEqual(MODEL_CALLS["count"], 0)
         compared = done["data"]["result"]["comparison"]
         self.assertEqual(compared["task_ids"], ["N1", "N2", "N3"])
@@ -89,12 +91,13 @@ class PracticeJailTests(unittest.TestCase):
         self.assertEqual(MODEL_CALLS["count"], 0)
 
     def test_jail_does_not_see_or_change_a_secret(self):
-        secret = Path(tempfile.mkdtemp(prefix="uchenik-outside-", dir="/var/tmp")) / "secret.txt"
+        secret = Path(tempfile.mkdtemp(prefix="uchenik-outside-")) / "secret.txt"
         secret.write_text("НЕ-ПОКАЗЫВАТЬ", encoding="utf-8")
         try:
             ran = run_job(
                 {
                     "probe_path": str(secret),
+                    "net_probe": True,
                     "batches": [
                         {
                             "name": "before",
@@ -105,8 +108,11 @@ class PracticeJailTests(unittest.TestCase):
                 }
             )
             self.assertTrue(ran["ok"])
-            self.assertEqual(ran["isolation"], "os_chroot")
+            from uchenik.kb.sandbox import isolation_kind
+
+            self.assertEqual(ran["isolation"], isolation_kind())
             self.assertFalse(ran["probe_exists"])
+            self.assertFalse(ran["net_open"])
             self.assertNotIn("НЕ-ПОКАЗЫВАТЬ", str(ran))
             self.assertEqual(secret.read_text(encoding="utf-8"), "НЕ-ПОКАЗЫВАТЬ")
             card = ran["batches"]["before"][0]

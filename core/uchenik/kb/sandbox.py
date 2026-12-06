@@ -11,6 +11,8 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -84,10 +86,26 @@ def grade(spec, card):
     }
 
 def main():
-    os.chdir("/work")
-    job = json.loads(Path("/work/job.json").read_text(encoding="utf-8"))
+    here = Path(__file__).resolve().parent
+    os.chdir(here if (here / "job.json").exists() else Path("/work"))
+    job = json.loads(Path("job.json").read_text(encoding="utf-8"))
     probe = job.get("probe_path") or ""
-    probe_exists = bool(probe) and Path(probe).exists()
+    try:
+        probe_exists = bool(probe) and Path(probe).exists()
+    except OSError:
+        probe_exists = False
+    net_open = False
+    if job.get("net_probe"):
+        import socket
+        sock = socket.socket()
+        sock.settimeout(1)
+        try:
+            sock.connect(("1.1.1.1", 443))
+            net_open = True
+        except OSError:
+            net_open = False
+        finally:
+            sock.close()
     batches = {}
     for batch in job.get("batches") or []:
         spec = batch.get("spec")
@@ -97,9 +115,16 @@ def main():
     if invoke is not None:
         role = invoke.get("role") or ""
         invoke_result = "умеет" if "## Шаги" in role else "не умеет"
-    Path("/work/result.json").write_text(
+    Path("result.json").write_text(
         json.dumps(
-            {"batches": batches, "probe_exists": probe_exists, "published": False, "sent": False, "invoke": invoke_result},
+            {
+                "batches": batches,
+                "probe_exists": probe_exists,
+                "net_open": net_open,
+                "published": False,
+                "sent": False,
+                "invoke": invoke_result,
+            },
             ensure_ascii=False,
         ),
         encoding="utf-8",
@@ -110,23 +135,128 @@ if __name__ == "__main__":
 '''
 
 
+def isolation_kind() -> str:
+    if sys.platform.startswith("linux") and shutil.which("unshare") and shutil.which("mount") and os.path.isfile("/usr/bin/python3"):
+        return "os_chroot"
+    if sys.platform == "darwin" and shutil.which("sandbox-exec"):
+        return "os_sandbox"
+    if sys.platform == "win32":
+        return "os_appcontainer"
+    return "unavailable"
+
+
 def isolation_available() -> bool:
-    if os.name != "posix":
-        return False
-    if not shutil.which("unshare") or not shutil.which("mount") or not shutil.which("chroot"):
-        return False
-    return os.path.isfile("/usr/bin/python3")
+    return isolation_kind() != "unavailable"
+
+
+def _workspace() -> Path:
+    if sys.platform.startswith("linux"):
+        Path("/var/tmp").mkdir(exist_ok=True)
+        return Path(tempfile.mkdtemp(prefix="uchenik-practice-", dir="/var/tmp"))
+    return Path(tempfile.mkdtemp(prefix="uchenik-practice-"))
 
 
 def run_job(job: dict, *, timeout: int = 30) -> dict:
-    """Запустить проверку. Результат — словарь с batches или ok=False."""
-    if not isolation_available():
+    """Запустить проверку. Без изоляции проверка не выполняется."""
+    kind = isolation_kind()
+    if kind == "unavailable":
         return {
             "ok": False,
             "isolation": "unavailable",
-            "detail": "Отдельная область средствами системы недоступна. Проверку не запускаю и sandbox не обещаю.",
+            "detail": "Отдельная область средствами системы недоступна. Проверку не запускаю.",
         }
-    workspace = Path(tempfile.mkdtemp(prefix="uchenik-practice-", dir="/var/tmp"))
+    workspace = _workspace()
+    try:
+        os.chmod(workspace, 0o700)
+        (workspace / "worker.py").write_text(_WORKER, encoding="utf-8")
+        (workspace / "job.json").write_text(json.dumps(job, ensure_ascii=False), encoding="utf-8")
+        if kind == "os_chroot":
+            return _finish(_run_linux(workspace, timeout), workspace, kind)
+        if kind == "os_sandbox":
+            return _finish(_run_mac(workspace, timeout), workspace, kind)
+        return _finish(_run_windows(workspace, timeout), workspace, kind)
+    except OSError as exc:
+        return {"ok": False, "isolation": kind, "detail": f"Проверку не запускаю: {exc}."}
+    finally:
+        shutil.rmtree(workspace, ignore_errors=True)
+
+
+def _finish(ran: dict, workspace: Path, kind: str) -> dict:
+    if not ran.get("ok"):
+        ran["isolation"] = kind
+        detail = str(ran.get("detail") or "").strip()
+        ran["detail"] = detail or "Исполнитель в отдельной области не записал результат. Проверку не принимаю."
+        return ran
+    result_path = workspace / "result.json"
+    if not result_path.is_file():
+        return {"ok": False, "isolation": kind, "detail": "Исполнитель в отдельной области не записал результат. Проверку не принимаю."}
+    try:
+        found = json.loads(result_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {"ok": False, "isolation": kind, "detail": "Исполнитель вернул неразборчивый результат. Проверку не принимаю."}
+    if not isinstance(found, dict):
+        return {"ok": False, "isolation": kind, "detail": "Исполнитель вернул не запись. Проверку не принимаю."}
+    found["ok"] = True
+    found["isolation"] = kind
+    return found
+
+
+def _run_linux(workspace: Path, timeout: int) -> dict:
+    script = _script(workspace)
+    env = {"PATH": "/usr/sbin:/usr/bin:/bin", "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8"}
+    try:
+        ran = quiet_run(
+            ["unshare", "--user", "--map-root-user", "--mount", "--net", "--fork", "bash", "-c", script],
+            timeout=timeout,
+            capture_output=True,
+            check=False,
+            env=env,
+            cwd="/var/tmp",
+        )
+    except (TimeoutError, subprocess.TimeoutExpired):
+        return {"ok": False, "detail": "Проверка не уложилась во время и остановлена."}
+    if ran.returncode != 0:
+        detail = (ran.stderr or b"").decode("utf-8", "replace")[-400:].strip()
+        return {"ok": False, "detail": detail or "Отдельная область Linux не запустилась. Проверку не принимаю."}
+    return {"ok": True}
+
+
+def _run_mac(workspace: Path, timeout: int) -> dict:
+    profile = _mac_profile(workspace)
+    try:
+        ran = quiet_run(
+            ["sandbox-exec", "-p", profile, sys.executable, str(workspace / "worker.py")],
+            timeout=timeout,
+            capture_output=True,
+            check=False,
+            env={"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "TMPDIR": str(workspace)},
+            cwd=str(workspace),
+        )
+    except (TimeoutError, subprocess.TimeoutExpired):
+        return {"ok": False, "detail": "Проверка не уложилась во время и остановлена."}
+    if ran.returncode != 0:
+        detail = (ran.stderr or b"").decode("utf-8", "replace")[-400:].strip()
+        return {"ok": False, "detail": detail or "Песочница macOS не запустила проверку."}
+    return {"ok": True}
+
+
+def _mac_profile(workspace: Path) -> str:
+    reads = [sys.base_prefix, os.path.dirname(os.path.realpath(sys.executable)), "/usr", "/System", "/Library", "/opt/homebrew", "/usr/local", "/bin", "/dev"]
+    lines = ["(version 1)", "(deny default)", "(deny network*)", "(allow process-fork)", "(allow signal (target same-sandbox))", "(allow sysctl-read)", "(allow file-ioctl (literal \"/dev/null\"))", "(allow file-read* (literal \"/dev/null\"))", "(allow file-read* (literal \"/dev/urandom\"))"]
+    for path in reads:
+        if path and os.path.exists(path):
+            lines.append(f'(allow file-read* (subpath "{path}"))')
+            lines.append(f'(allow file-exec (subpath "{path}"))')
+    work = str(workspace)
+    lines.append(f'(allow file-read* (subpath "{work}"))')
+    lines.append(f'(allow file-write* (subpath "{work}"))')
+    return "\n".join(lines)
+
+
+def _run_windows(workspace: Path, timeout: int) -> dict:
+    from uchenik.kb.sandbox_win import run_in_container
+
+    return run_in_container(workspace, sys.executable, timeout)
     try:
         os.chmod(workspace, 0o700)
         (workspace / "worker.py").write_text(_WORKER, encoding="utf-8")

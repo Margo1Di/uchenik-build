@@ -22,7 +22,38 @@ _listeners: dict[str, dict] = {}
 
 
 def submit(challenge_id: str, nonce: str, digest: str, version: int) -> dict:
-    """Принять код из доверенного канала. HTTP сам этого не делает."""
+    """Сокет окна. Это не право писать в настоящего агента."""
+    return _grant(challenge_id, nonce, digest, version, "socket")
+
+
+def grant_phone(challenge_id: str, nonce: str, digest: str, version: int, token: str) -> dict:
+    """Только вместе с одноразовым кодом кнопки. Код в базу не пишется."""
+    import hashlib
+
+    if not isinstance(token, str) or len(token) != 32:
+        raise KbError(403, "FORBIDDEN", "Кнопка в Telegram не нажата.")
+    token_hash = hashlib.sha256(token.encode()).hexdigest()
+    db = connect()
+    try:
+        row = db.execute(
+            "SELECT challenge_id, used FROM kb_phone_buttons WHERE token_hash=?",
+            (token_hash,),
+        ).fetchone()
+    finally:
+        db.close()
+    if row is None or row["challenge_id"] != challenge_id or not row["used"]:
+        raise KbError(403, "FORBIDDEN", "Кнопка в Telegram не нажата.")
+    return _grant(challenge_id, nonce, digest, version, "telegram")
+
+
+def grant_os(challenge_id: str, nonce: str, digest: str, version: int) -> dict:
+    """Только после системного подтверждения владельца."""
+    return _grant(challenge_id, nonce, digest, version, "os")
+
+
+def _grant(challenge_id: str, nonce: str, digest: str, version: int, channel: str) -> dict:
+    if channel not in {"socket", "telegram", "os"}:
+        raise KbError(403, "FORBIDDEN", "Такого подтверждения нет.")
     if not isinstance(challenge_id, str) or not isinstance(nonce, str) or not isinstance(digest, str):
         raise KbError(403, "FORBIDDEN", "Подтверждение не из окна Ученика.")
     if not isinstance(version, int) or isinstance(version, bool):
@@ -37,19 +68,23 @@ def submit(challenge_id: str, nonce: str, digest: str, version: int) -> dict:
             raise KbError(403, "FORBIDDEN", "Подтверждение не совпало с запрошенной редакцией.")
         if approval["status"] != "open":
             raise KbError(409, "STALE_APPROVAL", "Это подтверждение уже использовано.")
+        current = db.execute("SELECT channel, consumed FROM kb_approval_grants WHERE challenge_id=?", (challenge_id,)).fetchone()
+        if current and current["channel"] in {"telegram", "os"} and channel == "socket":
+            return {"ok": True, "challenge_id": challenge_id, "channel": current["channel"]}
         db.execute(
             """
-            INSERT INTO kb_approval_grants(challenge_id, nonce_hash, digest, version, consumed, created_utc)
-            VALUES (?,?,?,?,0,?)
+            INSERT INTO kb_approval_grants(challenge_id, nonce_hash, digest, version, consumed, channel, created_utc)
+            VALUES (?,?,?,?,0,?,?)
             ON CONFLICT(challenge_id) DO UPDATE SET
-              nonce_hash=excluded.nonce_hash, digest=excluded.digest, version=excluded.version, consumed=0
+              nonce_hash=excluded.nonce_hash, digest=excluded.digest, version=excluded.version,
+              consumed=0, channel=excluded.channel
             """,
-            (challenge_id, nonce_hash, digest, version, now()),
+            (challenge_id, nonce_hash, digest, version, channel, now()),
         )
         db.commit()
     finally:
         db.close()
-    return {"ok": True, "challenge_id": challenge_id}
+    return {"ok": True, "challenge_id": challenge_id, "channel": channel}
 
 
 def consume(db, challenge_id: str, nonce: str, digest: str, version: int) -> None:
