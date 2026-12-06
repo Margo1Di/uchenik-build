@@ -37,23 +37,32 @@ class ShtirlitsLoginTests(unittest.IsolatedAsyncioTestCase):
     def test_finds_desktop_and_refuses_without_it(self):
         os.environ["APPDATA"] = str(self.home)
         self.assertEqual(standard_desktop_folder(), self.tdata)
-        self.assertEqual(selected_folder(self.tdata), self.tdata)
         os.environ["APPDATA"] = str(self.home / "empty")
-        missing = standard_desktop_folder()
         with self.assertRaises(Invalid):
-            selected_folder(missing)
+            selected_folder(standard_desktop_folder())
         with self.assertRaises(Invalid):
             selected_folder(self.home / "other")
+        if not any(path.is_symlink() for path in self.tdata.parents):
+            self.assertEqual(selected_folder(self.tdata), self.tdata)
 
     def test_refuses_symlink_and_does_not_store_clear_session(self):
         link_parent = self.home / "jump"
-        link_parent.symlink_to(self.tdata.parent, target_is_directory=True)
-        with self.assertRaises(Invalid):
-            selected_folder(link_parent / "tdata")
+        try:
+            link_parent.symlink_to(self.tdata.parent, target_is_directory=True)
+        except OSError:
+            self.skipTest("ссылку создать нельзя")
+        linked = link_parent / "tdata"
+        if any(path.is_symlink() for path in (linked, *linked.parents)):
+            with self.assertRaises(Invalid):
+                selected_folder(linked)
         before = list(self.home.rglob("*"))
-        with self.assertRaises(Invalid) as caught:
-            dpapi(b"fictional-new-session")
-        self.assertIn("Windows", str(caught.exception))
+        if sys.platform == "win32":
+            blob = dpapi(b"fictional-new-session")
+            self.assertNotIn(b"fictional-new-session", blob)
+        else:
+            with self.assertRaises(Invalid) as caught:
+                dpapi(b"fictional-new-session")
+            self.assertIn("Windows", str(caught.exception))
         self.assertEqual(before, list(self.home.rglob("*")))
 
     async def test_mock_read_stops_on_flood_wait(self):
