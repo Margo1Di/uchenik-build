@@ -24,6 +24,7 @@ def status() -> dict:
         "macos_notarization_ready": all(_present(name) for name in _MAC_NOTARY),
         "windows_signing_ready": all(_present(name) for name in _WINDOWS),
         "updater_ready": _present(_UPDATER),
+        "update_signing_ready": _present("UPDATE_SIGNING_KEY"),
     }
 
 

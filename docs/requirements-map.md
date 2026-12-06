@@ -36,3 +36,19 @@
 | T17 | SYNTHETIC_PASS | «Проверить устройство» читает `GET /health`. |
 | T19 | OPEN | «Проверить уведомление» вызывает `POST /v1/notifications/test`. Ручки нет, ошибка честная. |
 | Обращение | SYNTHETIC_PASS | `core/tests/test_address.py` не пускает «вы/вас/ваш» и формы «нажмите/откройте» в строках для ученика. |
+
+## Зона ядра
+
+База после #5–#8. Статус SYNTHETIC_PASS — автотест на этой машине. LIVE_PASS нет.
+
+| ID | Статус | Доказательство | Не переделывалось |
+|---|---|---|---|
+| UC23, A23, T10 | SYNTHETIC_PASS | `core/tests/test_backup.py`: sqlite backup, манифест, integrity, отдельный экземпляр | Да, закрыто #8 |
+| UC25 | SYNTHETIC_PASS | `test_core_security.py` откат миграции; `test_updates.py` и фикстура minisign: без подписи файл не остаётся, с подписью хеш сходится. Данные в базе переживают миграцию | Подпись доведена ключом в поставке |
+| UC28 | SYNTHETIC_PASS | `test_core_security.py`: Origin, секрет, Content-Type, произвольный путь, команда не создаёт файл | Да, закрыто #8, тест дополнен |
+| A15, UC13 | SYNTHETIC_PASS | `recover_tasks` и `claim_lease`: повтор аренды не берётся, контрольная точка не выполняется второй раз, перезапуск пишет пропуск захвата | Аренда была в #8, восстановление после убийства добавлено |
+| F2 | SYNTHETIC_PASS | `docs/contracts/states.md` | — |
+| T14 | SYNTHETIC_PASS | `uchenik.autostart`: включение и выключение в отдельной папке, по умолчанию выключено | — |
+| G7 | SYNTHETIC_PASS | `python -m uchenik --profile` против порога 450 МиБ и 10 с. Тот же замер в CI на Windows и Mac | Занятие с ASR на ноутбуке не измерялось |
+| T03 | SYNTHETIC_PASS | Память хранилища только при `UCHENIK_VAULT=memory` и не в frozen-программе | Детектор unittest убран |
+| T13 | SYNTHETIC_PASS | Открытый ключ `core/uchenik/update_public.key`. Секрет сборки `UPDATE_SIGNING_KEY` | Приватный ключ не в репозитории |

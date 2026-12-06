@@ -256,6 +256,12 @@ class Handler(BaseHTTPRequestHandler):
                     clear_key=bool(payload.get("clear_key")),
                     seller=payload.get("seller") if "seller" in payload else None,
                 )
+                if "autostart" in payload:
+                    from uchenik.autostart import apply_autostart
+
+                    started = apply_autostart(bool(payload.get("autostart")))
+                    saved["autostart"] = started["autostart"]
+                    saved["summary"] = started["summary"]
             except ValueError as exc:
                 self._send(400, {"error": str(exc)})
                 return
@@ -602,6 +608,14 @@ def serve(port: int | None = None) -> None:
         print("ALREADY", flush=True)
         return
     ensure_tokens()
+    from uchenik.lifecycle import recover_tasks
+    from uchenik.store import connect as open_db
+
+    db = open_db()
+    try:
+        recover_tasks(db)
+    finally:
+        db.close()
     server = LoopbackServer((HOST, chosen), Handler)
     actual = server.server_address[1]
     publish_instance(actual)

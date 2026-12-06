@@ -185,6 +185,39 @@ def append_event(db: sqlite3.Connection, stream: str, kind: str, body: dict) -> 
     return seq
 
 
+def recover_tasks(db: sqlite3.Connection) -> dict:
+    """После запуска один писатель забирает оборванные задачи.
+
+    Эффект, уже записанный в контрольной точке, второй раз не выполняется.
+    Захват сам не продолжается: в журнал пишется пропуск.
+    """
+    finished: list[str] = []
+    requeued: list[str] = []
+    rows = db.execute("SELECT id, detail FROM tasks WHERE status='running' ORDER BY created_utc").fetchall()
+    for row in rows:
+        detail = row["detail"] or ""
+        if detail.startswith("checkpoint:"):
+            db.execute(
+                "UPDATE tasks SET status='completed', lease_owner='', lease_until='', updated_utc=? WHERE id=?",
+                (_stamp(), row["id"]),
+            )
+            finished.append(row["id"])
+        else:
+            db.execute(
+                """
+                UPDATE tasks
+                SET status='queued', lease_owner='', lease_until='', summary=?, updated_utc=?
+                WHERE id=?
+                """,
+                ("Ждёт продолжения после остановки.", _stamp(), row["id"]),
+            )
+            requeued.append(row["id"])
+    append_event(db, "capture", "capture.gap", {"reason": "restart", "resumed": False})
+    if finished or requeued:
+        append_event(db, "tasks", "tasks.recovered", {"finished": finished, "requeued": requeued})
+    return {"finished": finished, "requeued": requeued}
+
+
 def claim_lease(db: sqlite3.Connection, task_id: str, owner: str, seconds: int = 30, now: datetime | None = None) -> bool:
     moment = now or _now()
     row = db.execute(

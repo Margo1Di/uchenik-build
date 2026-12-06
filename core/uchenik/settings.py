@@ -75,6 +75,12 @@ def load_public() -> dict:
                 raw["seller"] = found["seller"]
     raw["key_set"] = bool(read_key())
     raw["key_storage"] = "os" if raw["key_set"] else "none"
+    try:
+        from uchenik.autostart import enabled as autostart_enabled
+
+        raw["autostart"] = autostart_enabled()
+    except OSError:
+        raw["autostart"] = False
     raw["sellers"] = [{"id": key, "title": title} for key, title, _url in SELLERS]
     try:
         from uchenik.mind import route_label
