@@ -42,12 +42,13 @@ CI и локальные автотесты — это SYNTHETIC_PASS.
 | M01 | SYNTHETIC_PASS | `uchenik_status` через мост возвращает имя, версию и `core: running` работающего ядра. Сверка версии окна — зона ядра |
 | UC15 | SYNTHETIC_PASS | Поиск через мост читает фрагмент с названием из базы ядра, не из своей. Чтение записи с источником есть в `uchenik_read`. Чужой профиль — зона защиты API |
 | UC22 | SYNTHETIC_PASS | Карточки пишут штатные файлы. Навык говорит, когда звать Ученика и когда не звать. Живая фраза в каждом клиенте на ноутбуке не прогонялась: для неё нужен вызов модели |
-| P-04 | SYNTHETIC_PASS | Локально `claude mcp list` и `claude mcp get uchenik` показали `Connected`, `codex mcp list` показал `uchenik`. Вызов `uchenik_submit_task` через мост вернул `queued`. На ноутбуке владелицы не проверялось |
+| P-04 | SYNTHETIC_PASS | `probes/check-mcp-clients.py`: у каждой карточки команда из её файла отвечает `uchenik_status`. `claude mcp list` — Connected, `codex mcp list` видит uchenik. На Windows и Mac тот же шаг в CI. Живой ноутбук не прогонялся |
 | BUILD-10, часть MCP | SYNTHETIC_PASS | Те же тесты, что R17. Привязка бота в окне — другая зона |
 | A12 | SYNTHETIC_PASS | Список клиентов и отрицательная инструкция в навыке. Живой отрицательный маршрут моделью не запускался |
-| G5 | SYNTHETIC_PASS | Пути сверены с документацией. ChatGPT подключает Codex, в том числе Codex внутри программы, не обычный чат. Cherry открывает `cherrystudio://mcp/install`, человек жмёт Install |
-| CLIENT-VSC | SYNTHETIC_PASS | VS Code `mcp.json` (`servers`), Claude Code, Codex, Kimi. Живой вызов на её машине — нет |
-| CLIENT-DESKTOP | SYNTHETIC_PASS | Файлы Cursor, Claude Desktop, Windsurf (оба documented пути), LM Studio, Jan (`active`), Zed (строка `command`, на Windows `%APPDATA%\Zed`). Комментарии Zed не переписываем. Установленных десктопных программ в этой среде нет |
+| G5 | SYNTHETIC_PASS | ChatGPT подключает Codex, не обычный чат. Cherry открывает `cherrystudio://mcp/install`. Сервер у Cherry ставится выключенным: включить ссылкой нельзя, подсказка одна — «Установить», затем переключатель |
+| CLIENT-VSC | SYNTHETIC_PASS | VS Code, Claude Code, Codex, Kimi: запись штатного файла и `uchenik_status` той командой, которую клиент запустит. `check-mcp-clients.py` |
+| CLIENT-DESKTOP | SYNTHETIC_PASS | Cursor, Claude Desktop, ChatGPT/Codex, Windsurf, LM Studio, Jan, Zed, Cherry: та же трасса `uchenik_status`. Окон этих программ в CI нет |
+| UC30, часть подключения | SYNTHETIC_PASS | Тот же вызов `uchenik_status` из VS Code и десктопных карточек. Урок целиком и живой ученик — не эта ветка |
 
 # Состояние зоны «кабинет и плавающее окно»
 

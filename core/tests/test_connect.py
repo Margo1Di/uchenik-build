@@ -57,7 +57,8 @@ class ConnectTests(unittest.TestCase):
         found = {item["id"]: item for item in list_apps(self.home, "Darwin")}
         self.assertTrue(found["vscode"]["installed"])
         self.assertTrue(found["cherry"]["can_connect"])
-        self.assertIn("Install", found["cherry"]["plain"])
+        self.assertIn("Установить", found["cherry"]["plain"])
+        self.assertIn("переключателем", found["cherry"]["plain"])
         self.assertTrue(found["chatgpt"]["can_connect"])
         self.assertIn("Обычный чат ChatGPT", found["chatgpt"]["plain"])
         for item in found.values():
@@ -296,7 +297,8 @@ class ConnectTests(unittest.TestCase):
         prepared = handle_request({"id": "cherry"}, self.home, "Darwin")
         self.assertEqual(prepared["status"], "needs_confirm", prepared)
         self.assertEqual(prepared["confirm_label"], "Открыть Cherry")
-        self.assertIn("Install", prepared["preview"])
+        self.assertIn("Установить", prepared["preview"])
+        self.assertIn("переключателем", prepared["preview"])
         self.assertNotIn("isActive", prepared["preview"])
         result = handle_request({"id": "cherry", "confirm": prepared["preview_id"]}, self.home, "Darwin")
         url = result["open_url"]
@@ -332,6 +334,42 @@ class ConnectTests(unittest.TestCase):
         idle = handle_request({"id": "vscode", "confirm_restart": True}, self.home, "Darwin")
         self.assertEqual(idle["status"], "failed")
         self.assertIn("не запущена", idle["summary"])
+
+    def test_windows_restart_splits_claude_by_path_and_waits(self):
+        from uchenik.connect import wait_until_gone, windows_pids
+
+        processes = [
+            {"pid": 1, "name": "claude.exe", "path": r"C:\Users\m\AppData\Roaming\npm\claude.exe"},
+            {"pid": 2, "name": "Claude.exe", "path": r"C:\Users\m\AppData\Local\Programs\Claude\Claude.exe"},
+            {"pid": 3, "name": "Code.exe", "path": r"C:\Program Files\Microsoft VS Code\Code.exe"},
+        ]
+        self.assertEqual(windows_pids("claude-code", processes), [1])
+        self.assertEqual(windows_pids("claude-desktop", processes), [2])
+        self.assertEqual(windows_pids("vscode", processes), [3])
+        self.assertNotIn('"/IM"', (Path(__file__).resolve().parents[1] / "uchenik" / "connect.py").read_text(encoding="utf-8"))
+        alive = {"on": True}
+        ticks = {"t": 0.0}
+
+        def still() -> bool:
+            return alive["on"]
+
+        def now() -> float:
+            return ticks["t"]
+
+        def pause(seconds: float) -> None:
+            ticks["t"] += seconds
+            if ticks["t"] >= 0.4:
+                alive["on"] = False
+
+        self.assertTrue(wait_until_gone(still, timeout=15, now=now, sleep=pause))
+        self.assertLess(ticks["t"], 15)
+        alive["on"] = True
+        ticks["t"] = 0.0
+
+        def stuck(seconds: float) -> None:
+            ticks["t"] += 15
+
+        self.assertFalse(wait_until_gone(still, timeout=15, now=now, sleep=stuck))
 
     def test_http_mcp_searches_without_a_model(self):
         answer = handle({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})

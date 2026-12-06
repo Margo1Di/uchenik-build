@@ -253,7 +253,7 @@ def _prepare_cherry(home: Path, system: str) -> dict:
     preview_id = hashlib.sha256(url.encode("utf-8")).hexdigest()[:32]
     display = (
         "Файл Cherry не пишется. Откроется её собственная ссылка.\n"
-        "Там нажми Install и подтверди добавление Ученика.\n"
+        "Нажми «Установить», затем включи Ученика переключателем в списке MCP.\n"
         + _cherry_server_text(core_launch())
     )
     record = {"app_id": "cherry", "preview_id": preview_id, "at": time.time(), "changes": [], "open_url": url}
@@ -301,7 +301,7 @@ def _open_recorded_link(record: dict, preview_id: str) -> dict:
         return {"status": "failed", "summary": "Cherry Studio не открылась. Поставь её и нажми ещё раз.", "open_url": url}
     return {
         "status": "completed",
-        "summary": "Открыл Cherry Studio. Там нажми Install и подтверди добавление Ученика. Пока не подтвердишь, он не включится.",
+        "summary": "Открыл Cherry Studio. Нажми «Установить», затем включи Ученика переключателем в списке MCP.",
         "open_url": url,
         "restart": [],
     }
@@ -330,8 +330,9 @@ def restart_app(app_id: str, home: Path | None = None, system: str | None = None
         return {"status": "failed", "summary": f"{title} сейчас не запущена. Открой {title}."}
     if os.environ.get("UCHENIK_RUNNING_FOR_TEST") is not None:
         return {"status": "completed", "summary": f"Перезапустил {title}."}
-    if not _restart_process(app_id, spec, system):
-        return {"status": "failed", "summary": f"Не смог закрыть {title} и открыть снова. Закрой её сам и открой."}
+    ok, reason = _restart_process(app_id, spec, system)
+    if not ok:
+        return {"status": "failed", "summary": reason or f"Не смог закрыть {title} и открыть снова. Закрой её сам и открой."}
     if app_id in {"claude-code", "codex", "kimi"}:
         return {"status": "completed", "summary": f"Закрыл {title}. Открой его снова."}
     return {"status": "completed", "summary": f"Перезапустил {title}."}
@@ -354,6 +355,19 @@ _IMAGES = {
     "lmstudio": ("LM Studio", "LM Studio.exe"),
     "jan": ("Jan", "Jan.exe"),
     "zed": ("zed", "Zed", "zed.exe"),
+}
+
+# Имена, которые на Windows не пересекаются. claude.exe сюда не входит.
+_UNIQUE_EXE = {
+    "vscode": {"code.exe"},
+    "codex": {"codex.exe"},
+    "kimi": {"kimi.exe"},
+    "cursor": {"cursor.exe"},
+    "chatgpt": {"chatgpt.exe"},
+    "windsurf": {"windsurf.exe"},
+    "lmstudio": {"lm studio.exe"},
+    "jan": {"jan.exe"},
+    "zed": {"zed.exe"},
 }
 
 _MAC_APP = {
@@ -404,7 +418,53 @@ def _process_running(app_id: str) -> bool:
     return False
 
 
-def _restart_process(app_id: str, spec: dict, system: str) -> bool:
+def windows_pids(app_id: str, processes: list[dict]) -> list[int]:
+    """Какие PID закрывать. Claude Code и Claude Desktop различаются путём exe, не именем."""
+    found = []
+    unique = _UNIQUE_EXE.get(app_id)
+    for proc in processes:
+        try:
+            pid = int(proc.get("pid") or 0)
+        except (TypeError, ValueError):
+            continue
+        if pid <= 0:
+            continue
+        path = str(proc.get("path") or "")
+        name = str(proc.get("name") or "")
+        if app_id in {"claude-code", "claude-desktop"}:
+            if _claude_role(path) == app_id:
+                found.append(pid)
+            continue
+        if unique and name.lower() in unique:
+            found.append(pid)
+    return found
+
+
+def _claude_role(path: str) -> str | None:
+    folded = path.replace("/", "\\").lower()
+    if not folded:
+        return None
+    if "claude-code" in folded or "anthropic.claude-code" in folded or "\\npm\\" in folded or "\\.local\\bin\\claude.exe" in folded:
+        return "claude-code"
+    if "\\programs\\claude\\" in folded or "\\anthropicclaude\\" in folded:
+        return "claude-desktop"
+    return None
+
+
+def wait_until_gone(still, timeout: float = 15, now=None, sleep=None) -> bool:
+    """Ждёт, пока старая копия выйдет. Новую до этого не запускаем."""
+    clock = now or time.monotonic
+    pause = sleep or time.sleep
+    deadline = clock() + timeout
+    while still():
+        if clock() >= deadline:
+            return False
+        pause(0.2)
+    return True
+
+
+def _restart_process(app_id: str, spec: dict, system: str) -> tuple[bool, str]:
+    title = spec.get("title") or app_id
     if system == "Darwin" and app_id in _MAC_APP:
         app = _MAC_APP[app_id]
         subprocess.run(
@@ -414,21 +474,75 @@ def _restart_process(app_id: str, spec: dict, system: str) -> bool:
             check=False,
         )
         subprocess.Popen(["open", "-a", app], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        return True
+        return True, ""
     if system == "Darwin":
         for name in _IMAGES.get(app_id, ()):
             subprocess.run(["pkill", "-x", name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
-        return True
+        return True, ""
     if system != "Windows":
-        return False
-    for name in _IMAGES.get(app_id, ()):
-        if name.lower().endswith(".exe"):
-            subprocess.run(["taskkill", "/IM", name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+        return False, f"Отсюда {title} не перезапускается. Закрой её сам и открой."
+    return _restart_windows(app_id, spec, title)
+
+
+def _restart_windows(app_id: str, spec: dict, title: str) -> tuple[bool, str]:
+    from uchenik.winquiet import run as quiet_run
+
+    processes = _windows_processes(quiet_run)
+    pids = windows_pids(app_id, processes)
+    if not pids:
+        return False, f"Не нашёл {title} по пути программы. По имени файл не закрываю."
+    for pid in pids:
+        quiet_run(["taskkill", "/PID", str(pid)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+
+    def still() -> bool:
+        live = {int(item.get("pid") or 0) for item in _windows_processes(quiet_run)}
+        return any(pid in live for pid in pids)
+
+    if not wait_until_gone(still, timeout=15):
+        return False, f"{title} ещё закрывается. Новую копию не открыл."
     exe = spec.get("app")
     if isinstance(exe, Path) and exe.is_file() and app_id not in {"claude-code", "codex", "kimi"}:
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)
         subprocess.Popen([str(exe)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=flags)
-    return True
+    return True, ""
+
+
+def _windows_processes(run) -> list[dict]:
+    script = (
+        "Get-CimInstance Win32_Process | "
+        "Select-Object ProcessId, Name, ExecutablePath | "
+        "ConvertTo-Json -Compress"
+    )
+    try:
+        result = run(
+            ["powershell", "-NoProfile", "-Command", script],
+            capture_output=True,
+            text=True,
+            timeout=20,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    raw = (result.stdout or "").strip()
+    if not raw:
+        return []
+    try:
+        found = json.loads(raw)
+    except json.JSONDecodeError:
+        return []
+    rows = found if isinstance(found, list) else [found]
+    processes = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        processes.append(
+            {
+                "pid": row.get("ProcessId") or 0,
+                "name": row.get("Name") or "",
+                "path": row.get("ExecutablePath") or "",
+            }
+        )
+    return processes
 
 
 def connect_vscode_bundle(home: Path | None = None, system: str | None = None) -> dict:
@@ -892,7 +1006,7 @@ def _specs(home: Path, system: str) -> list[dict]:
             "planner": None,
             "protocol": "cherry",
             "install": "https://www.cherry-ai.com/",
-            "plain": "Кнопка откроет Cherry Studio. Там нажми Install и подтверди добавление Ученика. Пока не подтвердишь, он не включится.",
+            "plain": "Кнопка откроет Cherry Studio. Нажми «Установить», затем включи Ученика переключателем в списке MCP.",
         },
         {
             "id": "jan",
