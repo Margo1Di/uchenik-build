@@ -212,6 +212,21 @@ class Handler(BaseHTTPRequestHandler):
                 db.close()
             self._send(200, result)
             return
+        if parsed.path == "/v1/highlights":
+            from uchenik.store import add_document
+
+            text = " ".join(str(payload.get("text") or "").split())
+            db = connect()
+            try:
+                if not text:
+                    self._send(400, {"error": "Напиши мысль, потом сохрани."})
+                    return
+                add_document(db, "мысль", "Мысль", text[:4000])
+                db.commit()
+            finally:
+                db.close()
+            self._send(200, {"status": "completed", "summary": "Мысль сохранена."})
+            return
         if parsed.path == "/v1/dialogue":
             db = connect()
             try:
@@ -358,6 +373,11 @@ class Handler(BaseHTTPRequestHandler):
             if payload.get("start"):
                 self._send(200, start_listen())
                 return
+            if payload.get("pause"):
+                from uchenik.loopback import pause_listen
+
+                self._send(200, pause_listen())
+                return
             if payload.get("audio_base64"):
                 import base64
 
@@ -450,8 +470,10 @@ def health() -> dict:
     return {
         "schema_version": 1,
         "status": "ok",
+        "name": "uchenik",
         "core": "running",
         "version": __version__,
+        "token": os.environ.get("UCHENIK_TOKEN", ""),
         "model_calls": MODEL_CALLS["count"],
         "uptime_s": round(time.perf_counter() - STARTED, 3),
     }
@@ -474,8 +496,13 @@ def _watch_parent() -> None:
     threading.Thread(target=loop, name="uchenik-parent", daemon=True).start()
 
 
-def serve(port: int = PORT) -> None:
+def serve(port: int | None = None) -> None:
+    chosen = PORT if port is None else port
+    if port is None:
+        raw = os.environ.get("UCHENIK_PORT", "").strip()
+        if raw.isdigit():
+            chosen = int(raw)
     _watch_parent()
-    server = LoopbackServer((HOST, port), Handler)
-    print(f"PORT={port}", flush=True)
+    server = LoopbackServer((HOST, chosen), Handler)
+    print(f"PORT={chosen}", flush=True)
     server.serve_forever()

@@ -4,4 +4,4 @@
 #wizard-bar .btn{min-width:180px;font-size:18px;padding:12px 22px}
 .connected-mark{color:#1b7a34;font-size:22px;font-weight:750;margin:4px 0}
 body.dark .connected-mark{color:#9ad7a8}
-html,body{overflow-x:hidden;max-width:100%}nav{overflow-x:hidden;flex-wrap:wrap;white-space:normal}.lesson-body,.lesson-body *{max-width:100%;overflow-wrap:anywhere}.lesson-body{font:inherit;white-space:normal}.lesson-body pre,.lesson-body code{white-space:pre-wrap;font:inherit}
+html,body{overflow-x:clip;max-width:100%}.btn.back{position:sticky;top:0;z-index:8;background:var(--bg)}nav{overflow-x:hidden;flex-wrap:wrap;white-space:normal}.lesson-body,.lesson-body *{max-width:100%;overflow-wrap:anywhere}.lesson-body{font:inherit;white-space:normal}.lesson-body pre,.lesson-body code{white-space:pre-wrap;font:inherit}

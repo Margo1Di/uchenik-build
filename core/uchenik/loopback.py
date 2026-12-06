@@ -21,12 +21,27 @@ def sound_status() -> dict:
         try:
             import pyaudiowpatch  # noqa: F401
         except Exception:
-            return {
+            found = {
                 "source": "mic",
                 "label": "Звук: микрофон. Системный звук на этом компьютере не открылся.",
             }
-        return {"source": "wasapi", "label": "Звук: системный, то, что слышно из колонок"}
-    return {"source": "mic", "label": "Звук: микрофон"}
+        else:
+            found = {"source": "wasapi", "label": "Звук: системный, то, что слышно из колонок"}
+    else:
+        found = {"source": "mic", "label": "Звук: микрофон"}
+    hearing = _thread is not None and _thread.is_alive()
+    try:
+        from uchenik.capture import status as capture_status
+
+        seeing = bool(capture_status().get("running"))
+    except Exception:
+        seeing = False
+    with _lock:
+        remembering = bool(_lines or _marks)
+    found["hear"] = hearing
+    found["see"] = seeing
+    found["remember"] = remembering
+    return found
 
 
 def start_listen() -> dict:
@@ -78,6 +93,11 @@ def mark_moment(label: str = "вот это сохрани") -> dict:
 def marks() -> list[dict]:
     with _lock:
         return list(_marks)
+
+
+def pause_listen() -> dict:
+    _stop.set()
+    return sound_status()
 
 
 def stop_listen() -> str:
