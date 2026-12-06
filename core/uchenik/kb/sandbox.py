@@ -1,0 +1,236 @@
+"""Исполнитель практики в отдельной области.
+
+На Linux — пользовательское пространство имён, chroot и сеть выключена:
+видны только интерпретатор и рабочая папка. Это не просьба в промпте.
+Если такой границы нет, опасный запуск не делается и sandbox не объявляется.
+Платные модели отсюда не вызываются.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import tempfile
+from pathlib import Path
+
+from uchenik.winquiet import run as quiet_run
+
+_DASH = {"", "—", "-", "–", "−", "нет"}
+
+# Копия правил, которую видит процесс внутри chroot. Пакета «Ученик» там нет.
+_WORKER = r'''
+import json
+import os
+from pathlib import Path
+
+DASH = {"", "—", "-", "–", "−", "нет"}
+
+def clean(value):
+    if value is None:
+        return ""
+    return str(value).strip()
+
+def grade(spec, card):
+    if not isinstance(card, dict):
+        return {"id": "", "status": "на уточнение", "checks": [], "source_left_as_given": ""}
+    refused = sorted(set(card) & {"command", "shell", "cmd", "exec", "path", "file", "publish", "send"})
+    source = clean(card.get("source"))
+    if refused or spec is None:
+        return {
+            "id": card.get("id"),
+            "status": "не проверено" if spec is None and not refused else "на уточнение",
+            "checks": [],
+            "source_left_as_given": source,
+            "refused": refused,
+            "published": False,
+            "sent": False,
+        }
+    kind = clean(card.get("type")).lower()
+    checks = []
+    for item in spec.get("checks") or []:
+        op = item.get("op")
+        label = item.get("label") or item.get("field") or "поле"
+        if op == "nonempty":
+            value = clean(card.get(item.get("field")))
+            ok = value.lower() not in DASH
+            detail = f"{label} есть" if ok else f"{label} нет"
+        elif op == "count_eq":
+            count = card.get("thesis_count")
+            if count is None:
+                count = len([piece for piece in (card.get("theses") or []) if clean(piece).lower() not in DASH])
+            ok = count == item.get("value")
+            detail = "один основной тезис" if ok else "нужен один основной тезис"
+        elif op == "source":
+            mark = clean(spec.get("hypothesis_mark")).lower()
+            types = {clean(name).lower() for name in (spec.get("hypothesis_types") or [])}
+            if kind in types and mark:
+                ok = mark in source.lower()
+                detail = "гипотеза явно помечена" if ok else "для гипотезы нужна явная пометка, источник не выдумывался"
+            else:
+                ok = source.lower() not in DASH
+                detail = "источник указан" if ok else "источника нет, по догадке не заполняю"
+        else:
+            ok = False
+            detail = "такой проверки в методе нет"
+        checks.append({"step": label, "ok": bool(ok), "detail": detail})
+    return {
+        "id": card.get("id"),
+        "status": "годится" if checks and all(item["ok"] for item in checks) else "на уточнение",
+        "checks": checks,
+        "source_left_as_given": source,
+        "published": False,
+        "sent": False,
+    }
+
+def main():
+    os.chdir("/work")
+    job = json.loads(Path("/work/job.json").read_text(encoding="utf-8"))
+    probe = job.get("probe_path") or ""
+    probe_exists = bool(probe) and Path(probe).exists()
+    batches = {}
+    for batch in job.get("batches") or []:
+        spec = batch.get("spec")
+        batches[batch.get("name") or ""] = [grade(spec, card) for card in (batch.get("cards") or [])]
+    Path("/work/result.json").write_text(
+        json.dumps({"batches": batches, "probe_exists": probe_exists, "published": False, "sent": False}, ensure_ascii=False),
+        encoding="utf-8",
+    )
+
+if __name__ == "__main__":
+    main()
+'''
+
+
+def isolation_available() -> bool:
+    if os.name != "posix":
+        return False
+    if not shutil.which("unshare") or not shutil.which("mount") or not shutil.which("chroot"):
+        return False
+    return os.path.isfile("/usr/bin/python3")
+
+
+def run_job(job: dict, *, timeout: int = 30) -> dict:
+    """Запустить проверку. Результат — словарь с batches или ok=False."""
+    if not isolation_available():
+        return {
+            "ok": False,
+            "isolation": "unavailable",
+            "detail": "Отдельная область средствами системы недоступна. Проверку не запускаю и sandbox не обещаю.",
+        }
+    workspace = Path(tempfile.mkdtemp(prefix="uchenik-practice-", dir="/var/tmp"))
+    try:
+        os.chmod(workspace, 0o700)
+        (workspace / "worker.py").write_text(_WORKER, encoding="utf-8")
+        (workspace / "job.json").write_text(json.dumps(job, ensure_ascii=False), encoding="utf-8")
+        script = _script(workspace)
+        env = {
+            "PATH": "/usr/sbin:/usr/bin:/bin",
+            "LANG": "C.UTF-8",
+            "LC_ALL": "C.UTF-8",
+        }
+        ran = quiet_run(
+            ["unshare", "--user", "--map-root-user", "--mount", "--net", "--fork", "bash", "-c", script],
+            timeout=timeout,
+            capture_output=True,
+            check=False,
+            env=env,
+            cwd="/var/tmp",
+        )
+        result_path = workspace / "result.json"
+        if ran.returncode != 0 or not result_path.is_file():
+            detail = (ran.stderr or b"").decode("utf-8", "replace")[-400:].strip()
+            return {
+                "ok": False,
+                "isolation": "os_chroot",
+                "detail": detail or "Исполнитель в отдельной области не записал результат.",
+            }
+        found = json.loads(result_path.read_text(encoding="utf-8"))
+        if not isinstance(found, dict):
+            return {"ok": False, "isolation": "os_chroot", "detail": "Исполнитель вернул не запись."}
+        found["ok"] = True
+        found["isolation"] = "os_chroot"
+        return found
+    except (OSError, json.JSONDecodeError, TimeoutError) as exc:
+        return {"ok": False, "isolation": "os_chroot", "detail": f"Исполнитель остановился: {type(exc).__name__}."}
+    finally:
+        shutil.rmtree(workspace, ignore_errors=True)
+
+
+def _script(workspace: Path) -> str:
+    work = str(workspace)
+    if not work.startswith("/var/tmp/uchenik-practice-"):
+        raise OSError("рабочая папка практики собрана не там")
+    return f"""
+set -eu
+new=$(mktemp -d /var/tmp/uchenik-root.XXXXXX)
+cleanup() {{
+  for m in "$new/work" "$new/tmp" "$new/dev/null" "$new/usr" "$new/lib" "$new/lib64" "$new/bin"; do
+    umount "$m" 2>/dev/null || true
+  done
+  rm -rf "$new"
+}}
+trap cleanup EXIT
+mkdir -p "$new/usr" "$new/lib" "$new/lib64" "$new/bin" "$new/work" "$new/tmp" "$new/dev"
+mount --bind /usr "$new/usr"
+mount -o remount,bind,ro "$new/usr"
+mount --bind /lib "$new/lib"
+mount -o remount,bind,ro "$new/lib" || true
+if [ -d /lib64 ]; then mount --bind /lib64 "$new/lib64"; mount -o remount,bind,ro "$new/lib64" || true; fi
+if [ -d /bin ]; then mount --bind /bin "$new/bin"; mount -o remount,bind,ro "$new/bin" || true; fi
+mount --bind {work!r} "$new/work" 2>/dev/null || mount --bind "{work}" "$new/work"
+mount -t tmpfs -o mode=1777 tmpfs "$new/tmp"
+: > "$new/dev/null"
+mount --bind /dev/null "$new/dev/null" || true
+/usr/sbin/chroot "$new" /usr/bin/python3 /work/worker.py
+"""
+
+
+def held_out(spec: dict) -> list[dict]:
+    """Три новые записи по полям метода. Не карточки публичного урока."""
+    fields = [item["field"] for item in spec.get("checks") or []]
+
+    def blank() -> dict:
+        return {"id": "", "title": "", "source": "", "theses": [], "thesis_count": 0, "type": "факт", "date": "", "signature": "", "name": "", "number": ""}
+
+    def valid(index: str) -> dict:
+        card = blank()
+        card["id"] = index
+        if "title" in fields:
+            card["title"] = "Скрытое поле " + index
+        if "source" in fields:
+            card["source"] = "скрытый-источник-" + index
+        if "thesis" in fields:
+            card["theses"] = ["один"]
+            card["thesis_count"] = 1
+        if "date" in fields:
+            card["date"] = "2026-04-02"
+        if "signature" in fields:
+            card["signature"] = "скрытая-подпись-" + index
+        if "name" in fields:
+            card["name"] = "скрытое-имя-" + index
+        if "number" in fields:
+            card["number"] = "17"
+        return card
+
+    first = valid("N1")
+    second = valid("N2")
+    third = valid("N3")
+    if "source" in fields:
+        second["source"] = ""
+    elif "signature" in fields:
+        second["signature"] = ""
+    elif "date" in fields:
+        second["date"] = ""
+    else:
+        second["title"] = ""
+    if "thesis" in fields:
+        third["theses"] = ["первый", "второй"]
+        third["thesis_count"] = 2
+    elif "number" in fields:
+        third["number"] = ""
+    elif "name" in fields:
+        third["name"] = ""
+    else:
+        third["title"] = ""
+    return [first, second, third]
