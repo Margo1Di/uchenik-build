@@ -441,10 +441,14 @@ jobs:
                 if [ "$(uname -m)" = "aarch64" ]; then cp "$RUNNER_TEMP/minisign-linux/aarch64/minisign" "$dest/minisign"; else cp "$RUNNER_TEMP/minisign-linux/x86_64/minisign" "$dest/minisign"; fi
                 ;;
               Darwin)
-                curl -fsSL -o "$RUNNER_TEMP/minisign.zip" https://github.com/jedisct1/minisign/releases/download/0.12/minisign-0.12-macos.zip
-                unzip -qo "$RUNNER_TEMP/minisign.zip" -d "$RUNNER_TEMP/minisign-mac"
-                found=$(find "$RUNNER_TEMP/minisign-mac" -type f -name minisign | head -1)
-                cp "$found" "$dest/minisign"
+                if [ "$(uname -m)" = "arm64" ] || [ "$(uname -m)" = "aarch64" ]; then
+                  curl -fsSL -o "$RUNNER_TEMP/minisign.zip" https://github.com/jedisct1/minisign/releases/download/0.12/minisign-0.12-macos.zip
+                  unzip -qo "$RUNNER_TEMP/minisign.zip" -d "$RUNNER_TEMP/minisign-mac"
+                  found=$(find "$RUNNER_TEMP/minisign-mac" -type f -name minisign ! -name '._*' | head -1)
+                  cp "$found" "$dest/minisign"
+                else
+                  HOMEBREW_NO_AUTO_UPDATE=1 brew install minisign
+                fi
                 ;;
               *)
                 curl -fsSL -o "$RUNNER_TEMP/minisign.zip" https://github.com/jedisct1/minisign/releases/download/0.12/minisign-0.12-win64.zip
