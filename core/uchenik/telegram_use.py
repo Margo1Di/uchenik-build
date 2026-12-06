@@ -30,28 +30,28 @@ def tools_dir() -> Path:
 
 
 def probe_login(folder: str) -> str:
-    """Тот же вход, что кнопка, но в указанную папку. Для проверки поставки."""
+    """Тот же разбор tdata, что у кнопки, без выхода в сеть."""
+    import threading
+
     tools_dir()
-    from analytics import Invalid
-    from desktop_login import DesktopBackend, login_desktop
+    from desktop_login import DesktopBackend
 
     DesktopBackend()
+    box: dict[str, str] = {}
 
-    class Dialogs:
-        def desktop_setup(self):
-            return {"folder": folder, "passcode": None, "password": None}
+    def work() -> None:
+        try:
+            DesktopBackend().accounts(folder, None)
+            box["message"] = "loaded"
+        except Exception as exc:
+            box["message"] = f"{exc.__class__.__name__}: {exc}"
 
-        def confirm_reconnect(self, name):
-            return False
-
-        def desktop_account(self, count):
-            return None
-
-    try:
-        asyncio.run(login_desktop(Dialogs()))
-    except Exception as exc:
-        return f"{exc.__class__.__name__}: {exc}"
-    return "connected"
+    thread = threading.Thread(target=work, name="uchenik-telegram-probe", daemon=True)
+    thread.start()
+    thread.join(20)
+    if thread.is_alive():
+        return "TDesktop: папка tdata не разобрана"
+    return box.get("message") or "нет ответа"
 
 
 def found_folder():
