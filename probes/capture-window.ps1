@@ -62,6 +62,8 @@ function Save-Page([string]$Page, [string]$FileName) {
   }
 }
 Save-Page "learning" "app-learning.png"
+python probes/check-catalog.py
+if ($LASTEXITCODE -ne 0) { Write-Output "CATALOG_MISSING"; exit 1 }
 Save-Page "chat" "app-chat.png"
 Save-Page "knowledge" "app-knowledge.png"
 Save-Page "notes" "app-notes.png"

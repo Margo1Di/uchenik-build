@@ -403,9 +403,12 @@ async function capture(body) {
   }
 }
 
-document.getElementById("capture-once").onclick = () => capture({});
-document.getElementById("capture-start").onclick = () => capture({ start: true });
-document.getElementById("capture-stop").onclick = () => capture({ stop: true });
+const captureOnce = document.getElementById("capture-once");
+if (captureOnce) captureOnce.onclick = () => capture({});
+const captureStart = document.getElementById("capture-start");
+if (captureStart) captureStart.onclick = () => capture({ start: true });
+const captureStop = document.getElementById("capture-stop");
+if (captureStop) captureStop.onclick = () => capture({ stop: true });
 document.getElementById("float-once").onclick = () => capture({});
 document.getElementById("float-stop").onclick = () => {
   document.getElementById("lesson-float").hidden = true;
@@ -461,9 +464,7 @@ async function loadDocuments() {
   const notes = document.getElementById("note-list");
   const all = data.documents || [];
   const noteItems = all.filter((item) => String(item.source || "").startsWith("заметка"));
-  if (lessons) {
-    lessons.innerHTML = all.length ? all.map(documentCard).join("") : `<div class="item"><div class="grow"><h3>Пока пусто</h3><small>Открой курс на главной и нажми «Прочитать курс».</small></div><button class="btn" type="button" data-go="home">На главную</button></div>`;
-  }
+  if (lessons && all.length) lessons.innerHTML = all.map(documentCard).join("");
   if (notes) {
     notes.innerHTML = noteItems.length ? noteItems.map(documentCard).join("") : `<p class="muted">Заметок ещё нет.</p>`;
   }
@@ -1554,16 +1555,22 @@ document.getElementById("wizard-done").onclick = () => {
 
 async function loadProgram() {
   const data = await api("/v1/program");
-  const checks = document.getElementById("program-checks");
-  checks.innerHTML = (data.checks || []).map((item) => `<p>${escapeHtml(item.title)}: ${item.ready ? "уже стоит" : "пока нет"}</p>`).join("");
   const list = document.getElementById("program-list");
+  if (!list) return;
   const openId = new URLSearchParams(location.search).get("open");
   let lessons = data.lessons || [];
   if (openId) {
-    lessons = lessons.filter((lesson) => lesson.id === openId).concat(lessons.filter((lesson) => lesson.id !== openId));
+    const chosen = lessons.filter((lesson) => lesson.id === openId);
+    if (chosen.length) lessons = chosen;
   }
   list.innerHTML = lessons.map((lesson) => {
-    const html = DOMPurify.sanitize(marked.parse(lesson.body || "", { async: false }));
+    let html = "";
+    try {
+      if (window.marked && window.DOMPurify) html = DOMPurify.sanitize(marked.parse(lesson.body || "", { async: false }));
+    } catch (error) {
+      html = "";
+    }
+    if (!html) html = escapeHtml(lesson.body || "").replace(/\n/g, "<br>");
     const drop = lesson.own ? `<button class="btn" type="button" data-remove="${escapeHtml(lesson.id)}">Удалить</button>` : "";
     return `
     <article class="item lesson-card" id="lesson-${escapeHtml(lesson.id)}">

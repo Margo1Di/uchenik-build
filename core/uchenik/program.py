@@ -20,15 +20,21 @@ def lesson_dir() -> Path | None:
     env = os.environ.get("UCHENIK_PROGRAM")
     if env:
         found.append(Path(env))
-    meipass = getattr(sys, "_MEIPASS", "")
-    if meipass:
-        found.append(Path(meipass) / "program")
-    here = Path(__file__).resolve()
-    found.append(here.parents[2] / "program")
+    if getattr(sys, "frozen", False):
+        root = Path(getattr(sys, "_MEIPASS", ""))
+        found.append(root / "program")
+        found.append(root / "uchenik" / "cards")
+    else:
+        here = Path(__file__).resolve()
+        found.append(here.parents[2] / "program")
+        found.append(here.parent / "cards")
     found.append(Path.cwd() / "program")
     for path in found:
-        if path.is_dir() and any(path.glob("*.md")):
-            return path
+        try:
+            if path.is_dir() and any(path.glob("*.md")):
+                return path
+        except OSError:
+            continue
     return None
 
 

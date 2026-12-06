@@ -84,6 +84,7 @@ jobs:
             --paths core \
             --add-data "ui;ui" \
             --add-data "program;program" \
+            --add-data "program;uchenik/cards" \
             --collect-submodules uchenik \
             --hidden-import openai \
             --hidden-import mcp.server.fastmcp \
@@ -101,6 +102,18 @@ jobs:
             --exclude-module mcp.cli \
             --exclude-module openai.helpers \
             core/launch.py
+          catalog_home="${RUNNER_TEMP}/uchenik-catalog-check"
+          mkdir -p "$catalog_home"
+          if command -v cygpath >/dev/null; then export UCHENIK_HOME="$(cygpath -w "$catalog_home")"; else export UCHENIK_HOME="$catalog_home"; fi
+          if [ -f dist/uchenik-core.exe ]; then ./dist/uchenik-core.exe >"$catalog_home/core.log" 2>&1 & else ./dist/uchenik-core >"$catalog_home/core.log" 2>&1 & fi
+          catalog_pid=$!
+          catalog_ok=0
+          for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+            if python3 probes/check-catalog.py; then catalog_ok=1; break; fi
+            sleep 1
+          done
+          if [ -f dist/uchenik-core.exe ]; then taskkill //F //PID "$catalog_pid" >/dev/null 2>&1 || taskkill //F //IM uchenik-core.exe >/dev/null 2>&1 || true; else kill "$catalog_pid" >/dev/null 2>&1 || true; fi
+          if [ "$catalog_ok" != "1" ]; then echo "CATALOG_MISSING"; cat "$catalog_home/core.log" || true; exit 1; fi
           mkdir -p src-tauri/binaries
           cp dist/uchenik-core.exe src-tauri/binaries/uchenik-core-x86_64-pc-windows-msvc.exe
           msys_home="${RUNNER_TEMP}/uchenik-voice"
@@ -209,6 +222,7 @@ jobs:
             --paths core \
             --add-data "ui${{ matrix.sep }}ui" \
             --add-data "program${{ matrix.sep }}program" \
+            --add-data "program${{ matrix.sep }}uchenik/cards" \
             --collect-submodules uchenik \
             --hidden-import openai \
             --hidden-import mcp.server.fastmcp \
@@ -225,6 +239,18 @@ jobs:
             --exclude-module openai.helpers \
             $audio_flags \
             core/launch.py
+          catalog_home="${RUNNER_TEMP}/uchenik-catalog-check"
+          mkdir -p "$catalog_home"
+          if command -v cygpath >/dev/null; then export UCHENIK_HOME="$(cygpath -w "$catalog_home")"; else export UCHENIK_HOME="$catalog_home"; fi
+          if [ -f dist/uchenik-core.exe ]; then ./dist/uchenik-core.exe >"$catalog_home/core.log" 2>&1 & else ./dist/uchenik-core >"$catalog_home/core.log" 2>&1 & fi
+          catalog_pid=$!
+          catalog_ok=0
+          for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+            if python3 probes/check-catalog.py; then catalog_ok=1; break; fi
+            sleep 1
+          done
+          if [ -f dist/uchenik-core.exe ]; then taskkill //F //PID "$catalog_pid" >/dev/null 2>&1 || taskkill //F //IM uchenik-core.exe >/dev/null 2>&1 || true; else kill "$catalog_pid" >/dev/null 2>&1 || true; fi
+          if [ "$catalog_ok" != "1" ]; then echo "CATALOG_MISSING"; cat "$catalog_home/core.log" || true; exit 1; fi
           mkdir -p src-tauri/binaries
           if [ "${{ matrix.os }}" = "windows-latest" ]; then
             cp dist/uchenik-core.exe "src-tauri/binaries/uchenik-core-${{ matrix.target }}.exe"

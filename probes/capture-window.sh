@@ -122,6 +122,9 @@ shot_page() {
   sleep 8
   killall UserNotificationCenter >/dev/null 2>&1 || true
   /tmp/list-windows > window-list.txt 2>/tmp/list-windows.err || true
+  if [ "$page" = "learning" ] || [ "$page" = "shtirlits" ]; then
+    python3 probes/check-catalog.py
+  fi
   if awk -F '\t' 'BEGIN{bad=0} tolower($3)=="python" || index(tolower($0), "local network") || index(tolower($0), "allow \"python\"") || index($0, "найти устройства") || $3=="UserNotificationCenter" {bad=1} END{exit !bad}' window-list.txt; then
     echo "LOCAL_NETWORK_PROMPT"
     exit 2
