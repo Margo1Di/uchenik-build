@@ -120,16 +120,17 @@ fn open_start_page(app: &tauri::App) {
     let Ok(page) = std::env::var("UCHENIK_START_PAGE") else {
         return;
     };
-    if !matches!(
-        page.as_str(),
-        "home" | "connect" | "learning" | "notes" | "settings" | "activity" | "chat" | "knowledge" | "skills" | "development" | "telegram"
-    ) {
-        return;
-    }
+    let url = match page.as_str() {
+        "ready" => "http://127.0.0.1:8765/?page=home&ready=1".to_string(),
+        "shtirlits" => "http://127.0.0.1:8765/?page=learning&open=01-shtirlits".to_string(),
+        "home" | "connect" | "learning" | "notes" | "settings" | "activity" | "chat" | "knowledge"
+        | "skills" | "development" | "telegram" => format!("http://127.0.0.1:8765/?page={page}"),
+        _ => return,
+    };
     let Some(window) = app.get_webview_window("main") else {
         return;
     };
-    if let Ok(url) = format!("http://127.0.0.1:8765/?page={page}").parse() {
+    if let Ok(url) = url.parse() {
         let _ = window.navigate(url);
     }
 }

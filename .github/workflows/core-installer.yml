@@ -313,6 +313,8 @@ jobs:
             app-telegram.png
             app-settings.png
             app-activity.png
+            app-home-ready.png
+            app-shtirlits.png
             window-list.txt
       - name: Upload installer
         uses: actions/upload-artifact@v4

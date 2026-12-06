@@ -71,5 +71,7 @@ Save-Page "connect" "app-connect.png"
 Save-Page "telegram" "app-telegram.png"
 Save-Page "settings" "app-settings.png"
 Save-Page "activity" "app-activity.png"
+Save-Page "ready" "app-home-ready.png"
+Save-Page "shtirlits" "app-shtirlits.png"
 Get-Process | Where-Object { $_.ProcessName -match "uchenik" } | Stop-Process -Force -ErrorAction SilentlyContinue
 exit 0

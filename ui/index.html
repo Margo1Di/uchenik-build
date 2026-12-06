@@ -19,7 +19,7 @@
       </span>ученик.</div>
       <div class="headright">
         <button class="btn" type="button" id="theme">Тёмная</button>
-        <button class="btn" type="button" data-go="activity">Деятельность</button>
+        <button class="btn" type="button" data-go="activity">История</button>
       </div>
     </div>
     <nav>
@@ -32,7 +32,7 @@
   <main>
     <section id="home">
       <div id="wizard" hidden>
-        <h1>Начнём</h1>
+        <h1 id="wizard-title">Шаг 1 из 4</h1>
         <div id="wizard-1">
           <p>Как тебя зовут?</p>
           <input class="field" id="wizard-name" aria-label="Имя" placeholder="Имя">
@@ -58,8 +58,8 @@
           <button class="btn primary" type="button" id="wizard-done">Готово</button>
         </div>
       </div>
+      <div id="home-after">
       <h1>Что делать сейчас</h1>
-      <p class="muted" id="home-hello">Одна кнопка. Остальное спрятано, пока не понадобится.</p>
       <button class="btn primary" type="button" id="do-now">Что делать сейчас</button>
       <details class="section">
         <summary>Ещё</summary>
@@ -107,6 +107,7 @@
         <button class="btn mic" type="button" aria-pressed="false" aria-label="Говорить">Говорить</button>
         <button class="btn primary" type="submit">Спросить</button>
       </form>
+      </div>
     </section>
 
     <section id="learning" hidden>
@@ -306,7 +307,7 @@
       <div id="schedule-list"></div>
     </section>
   </main>
-  <aside id="lesson-float" aria-label="Окно урока">
+  <aside id="lesson-float" hidden aria-label="Окно урока">
     <strong>Урок</strong>
     <div class="row">
       <button class="btn" type="button" id="float-once">Снять кадр</button>
@@ -314,6 +315,8 @@
     </div>
   </aside>
   <footer>Ученик 0.1.9</footer>
+  <script src="vendor/marked.min.js"></script>
+  <script src="vendor/purify.min.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

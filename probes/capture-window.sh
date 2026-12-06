@@ -148,6 +148,8 @@ shot_page connect app-connect.png
 shot_page telegram app-telegram.png
 shot_page settings app-settings.png
 shot_page activity app-activity.png
+shot_page ready app-home-ready.png
+shot_page shtirlits app-shtirlits.png
 pkill -f uchenik-core || true
 osascript -e 'tell application "Ученик" to quit' >/dev/null 2>&1 || true
 echo "capture ok"

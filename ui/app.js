@@ -406,7 +406,10 @@ document.getElementById("capture-once").onclick = () => capture({});
 document.getElementById("capture-start").onclick = () => capture({ start: true });
 document.getElementById("capture-stop").onclick = () => capture({ stop: true });
 document.getElementById("float-once").onclick = () => capture({});
-document.getElementById("float-stop").onclick = () => capture({ stop: true });
+document.getElementById("float-stop").onclick = () => {
+  document.getElementById("lesson-float").hidden = true;
+  capture({ stop: true });
+};
 
 let telegramPlanVersion = 0;
 
@@ -1492,17 +1495,25 @@ document.getElementById("do-now").onclick = () => {
 };
 
 function wizardStep(number) {
+  document.getElementById("wizard-title").textContent = "Шаг " + number + " из 4";
   for (let step = 1; step <= 4; step += 1) {
     document.getElementById("wizard-" + step).hidden = step !== number;
   }
   document.getElementById("wizard").hidden = false;
+  document.getElementById("home-after").hidden = true;
+}
+
+function paintHome() {
+  const ready = localStorage.getItem("uchenik-ready") === "1";
+  document.getElementById("wizard").hidden = ready;
+  document.getElementById("home-after").hidden = !ready;
+  if (!ready) wizardStep(1);
 }
 
 document.getElementById("wizard-next-1").onclick = () => {
   const name = document.getElementById("wizard-name").value.trim();
   if (!name) return;
   localStorage.setItem("uchenik-name", name);
-  document.getElementById("home-hello").textContent = name + ", нажми кнопку.";
   wizardStep(2);
 };
 
@@ -1537,7 +1548,7 @@ document.getElementById("wizard-next-3").onclick = () => wizardStep(4);
 
 document.getElementById("wizard-done").onclick = () => {
   localStorage.setItem("uchenik-ready", "1");
-  document.getElementById("wizard").hidden = true;
+  paintHome();
 };
 
 async function loadProgram() {
@@ -1545,14 +1556,26 @@ async function loadProgram() {
   const checks = document.getElementById("program-checks");
   checks.innerHTML = (data.checks || []).map((item) => `<p>${escapeHtml(item.title)}: ${item.ready ? "уже стоит" : "пока нет"}</p>`).join("");
   const list = document.getElementById("program-list");
-  list.innerHTML = (data.lessons || []).map((lesson) => `
-    <article class="item">
+  const openId = new URLSearchParams(location.search).get("open");
+  let lessons = data.lessons || [];
+  if (openId) {
+    lessons = lessons.filter((lesson) => lesson.id === openId).concat(lessons.filter((lesson) => lesson.id !== openId));
+  }
+  list.innerHTML = lessons.map((lesson) => {
+    const html = DOMPurify.sanitize(marked.parse(lesson.body, { async: false }));
+    return `
+    <article class="item lesson-card" id="lesson-${escapeHtml(lesson.id)}">
       <div class="grow">
         <h3>${escapeHtml(lesson.title)}</h3>
-        <pre class="muted">${escapeHtml(lesson.body)}</pre>
+        <div class="lesson-body">${html}</div>
       </div>
       <button class="btn" type="button" data-lesson="${escapeHtml(lesson.id)}">${lesson.done ? "Пройден" : "Я сделал"}</button>
-    </article>`).join("");
+    </article>`;
+  }).join("");
+  if (openId) {
+    const card = document.getElementById("lesson-" + openId);
+    if (card) card.scrollIntoView({ block: "start" });
+  }
   list.querySelectorAll("[data-lesson]").forEach((button) => {
     button.onclick = async () => {
       const result = await api("/v1/program", {
@@ -1591,16 +1614,14 @@ document.getElementById("webinar-stop").onclick = async () => {
   } catch (error) {
     box.textContent = error.message;
   }
+  document.getElementById("lesson-float").hidden = true;
 };
 
 const params = new URLSearchParams(location.search);
 const asked = params.get("theme");
 if (asked === "dark" || asked === "light") applyTheme(asked);
+if (params.get("ready") === "1") localStorage.setItem("uchenik-ready", "1");
 const initial = params.get("page");
 show(pages.includes(initial) ? initial : "home");
-if (!initial || initial === "home") {
-  if (!localStorage.getItem("uchenik-ready")) document.getElementById("wizard").hidden = false;
-  const savedName = localStorage.getItem("uchenik-name");
-  if (savedName) document.getElementById("home-hello").textContent = savedName + ", нажми кнопку.";
-}
+paintHome();
 loadContinue().catch((error) => status(error.message));
