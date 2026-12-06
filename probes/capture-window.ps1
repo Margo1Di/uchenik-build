@@ -1,5 +1,8 @@
 # Снимок настоящего окна после тихой установки. Пустой кадр роняет сборку.
 $ErrorActionPreference = "Stop"
+# Ядро пишет секреты в UCHENIK_HOME, окно читает %APPDATA%\Uchenik.
+# Разные папки: второе окно не узнаёт своё ядро и гасит его. Одна папка.
+if (Test-Path Env:\UCHENIK_HOME) { Remove-Item Env:\UCHENIK_HOME }
 $upgradeMarker = $null
 $oldPids = @()
 if ($env:OLD_SETUP -and (Test-Path $env:OLD_SETUP)) {
@@ -99,7 +102,8 @@ $health = $null
 $port = "8765"
 $token = ""
 $lastError = "NO_TOKEN"
-$deadline = (Get-Date).AddSeconds(45)
+$expected = (Get-Content -Raw "src-tauri\tauri.conf.json" | ConvertFrom-Json).version
+$deadline = (Get-Date).AddSeconds(60)
 while ((Get-Date) -lt $deadline) {
   $runtime = Get-UchenikRuntime
   if ($runtime) {
@@ -109,7 +113,7 @@ while ((Get-Date) -lt $deadline) {
     [System.Net.WebRequest]::DefaultWebProxy = $null
     try {
       $health = Invoke-RestMethod -Uri "http://127.0.0.1:${port}/health" -Headers @{ Authorization = "Bearer $token" } -TimeoutSec 5
-      if ($health.name -eq "uchenik") { break }
+      if ($health.name -eq "uchenik" -and $health.role -eq "human" -and $health.version -eq $expected) { break }
       $lastError = "FOREIGN_CORE"
       $health = $null
     } catch {
@@ -130,7 +134,6 @@ if ($health.PSObject.Properties.Name -contains "token") {
   Write-Output "TOKEN_LEAK"
   exit 1
 }
-$expected = (Get-Content -Raw "src-tauri\tauri.conf.json" | ConvertFrom-Json).version
 if ($health.name -ne "uchenik" -or $health.role -ne "human" -or $health.version -ne $expected) {
   Write-Output "FOREIGN_CORE"
   exit 1
@@ -167,10 +170,13 @@ if ((Get-Item $out).Length -lt 20000) {
   Write-Output "SCREENSHOT_TOO_SMALL $out"
   exit 1
 }
-function Stop-UchenikApps {
+function Stop-UchenikWindow {
   for ($round = 0; $round -lt 8; $round++) {
     $ids = @(Get-CimInstance Win32_Process | Where-Object {
-      $_.Name -match "uchenik" -and $_.Name -notmatch "mcp" -and -not ($_.CommandLine -and $_.CommandLine -match "(?i)(^|\s)mcp(\s|$)")
+      $cmd = $_.CommandLine
+      if ($cmd -and ($cmd -match "(?i)(^|\s)mcp(\s|$)")) { return $false }
+      if ($_.Name -match "mcp") { return $false }
+      $_.Name -eq "uchenik.exe"
     } | Select-Object -ExpandProperty ProcessId)
     if ($ids.Count -eq 0) { return }
     foreach ($id in $ids) { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue }
@@ -178,7 +184,8 @@ function Stop-UchenikApps {
   }
 }
 function Wait-Core {
-  $deadline = (Get-Date).AddSeconds(40)
+  $found = $false
+  $deadline = (Get-Date).AddSeconds(60)
   while ((Get-Date) -lt $deadline) {
     $rt = Get-UchenikRuntime
     if ($rt) {
@@ -186,40 +193,38 @@ function Wait-Core {
       [System.Net.WebRequest]::DefaultWebProxy = $null
       try {
         $ready = Invoke-RestMethod -Uri "http://127.0.0.1:$($rt.port)/health" -Headers @{ Authorization = "Bearer $($rt.token)" } -TimeoutSec 4
-        if ($ready.name -eq "uchenik" -and $ready.role -eq "human") {
+        if ($ready.name -eq "uchenik" -and $ready.role -eq "human" -and $ready.version -eq $expected) {
           $script:port = $rt.port
           $script:token = $rt.token
-          return $true
+          $found = $true
         }
       } catch {
       } finally {
         [System.Net.WebRequest]::DefaultWebProxy = $savedProxy
       }
     }
+    if ($found) { break }
     Start-Sleep -Seconds 2
   }
-  return $false
+  return $found
 }
 function Save-Page([string]$Page, [string]$FileName) {
-  $portFile = Join-Path $env:TEMP "uchenik-port.txt"
-  $tokenFile = Join-Path $env:TEMP "uchenik-token.txt"
-  $metaFiles = @()
-  if ($env:UCHENIK_HOME) { $metaFiles += (Join-Path $env:UCHENIK_HOME "runtime\instance.json") }
-  if ($env:APPDATA) { $metaFiles += (Join-Path $env:APPDATA "Uchenik\runtime\instance.json") }
   $up = $false
   foreach ($attempt in 1, 2) {
-    Stop-UchenikApps
-    Remove-Item -LiteralPath $portFile, $tokenFile -ErrorAction SilentlyContinue
-    foreach ($m in $metaFiles) { Remove-Item -LiteralPath $m -ErrorAction SilentlyContinue }
-    Start-Sleep -Seconds 2
+    Stop-UchenikWindow
+    Start-Sleep -Seconds 1
     $env:UCHENIK_START_PAGE = $Page
     Start-Process -FilePath $exe.FullName | Out-Null
-    if (Wait-Core) { $up = $true; break }
+    if ((Wait-Core) -and (@(Get-Process -Name "uchenik" -ErrorAction SilentlyContinue).Count -gt 0)) {
+      $up = $true
+      break
+    }
   }
   if (-not $up) {
     Write-Output "HEALTH_DOWN $Page"
     exit 1
   }
+  Start-Sleep -Seconds 5
   $shot = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
   $pen = [System.Drawing.Graphics]::FromImage($shot)
   $pen.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
