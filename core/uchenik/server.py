@@ -93,8 +93,10 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         # Клиент Windows после паузы повторяет запрос в старый канал и считает обрыв ошибкой.
         self.send_header("Connection", "close")
+        self.close_connection = True
         self.end_headers()
         self.wfile.write(data)
+        self.wfile.flush()
 
     def _limit(self) -> int:
         path = urlparse(self.path).path
