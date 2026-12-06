@@ -55,7 +55,7 @@ def test_channel(channel: str, notify=None) -> dict:
         seq = append_event(db, "notifications", "notification.tested", {"channel": name, "shown": shown})
     finally:
         db.close()
-    summary = "Системное уведомление показано." if name == "system" else "Окно получило проверку."
+    summary = "Системное уведомление показано." if shown else "Окно получило проверку."
     return {
         "schema_version": 1,
         "status": "ok",

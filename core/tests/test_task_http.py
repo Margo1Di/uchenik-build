@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import tempfile
 import threading
 import unittest
@@ -73,7 +74,12 @@ class TaskHttpTests(unittest.TestCase):
     def test_window_notification_is_recorded_and_other_channels_are_refused(self):
         ok = self._json("POST", "/v1/notifications/test", {"channel": "window"})
         self.assertEqual(ok[0], 200)
-        self.assertEqual(ok[1]["summary"], "Окно получило проверку.")
+        if sys.platform in {"win32", "darwin"}:
+            self.assertTrue(ok[1]["shown"])
+            self.assertEqual(ok[1]["summary"], "Системное уведомление показано.")
+        else:
+            self.assertFalse(ok[1]["shown"])
+            self.assertEqual(ok[1]["summary"], "Окно получило проверку.")
         refused = self._json("POST", "/v1/notifications/test", {"channel": "telegram"})
         self.assertEqual(refused[0], 503)
         self.assertEqual(refused[1]["error"]["code"], "TOOL_UNAVAILABLE")
@@ -87,7 +93,9 @@ class TaskHttpTests(unittest.TestCase):
         finally:
             db.close()
         self.assertEqual(row["kind"], "notification.tested")
-        self.assertEqual(json.loads(row["body"])["channel"], "window")
+        body = json.loads(row["body"])
+        self.assertEqual(body["channel"], "window")
+        self.assertEqual(body["shown"], ok[1]["shown"])
 
     def _json(self, method: str, path: str, payload: dict | None = None, token: str | None = None):
         data = None if payload is None else json.dumps(payload).encode("utf-8")
