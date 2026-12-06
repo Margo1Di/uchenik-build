@@ -47,7 +47,7 @@ class CoreStateTests(unittest.TestCase):
         self.assertIn("minisign public key", public)
         self.assertNotIn("BEGIN", public)
         folder = ROOT / "core" / "tests" / "fixtures" / "minisign"
-        message = (folder / "SHA256SUMS").read_bytes()
+        message = (folder / "SHA256SUMS").read_bytes().replace(b"\r\n", b"\n")
         signature = (folder / "SHA256SUMS.sig").read_text(encoding="utf-8")
         self.assertEqual(verify_minisign(message, signature, public), "ok")
         self.assertEqual(verify_minisign(message + b"x", signature, public), "bad")
@@ -100,23 +100,45 @@ class CoreStateTests(unittest.TestCase):
         folder = Path(tempfile.mkdtemp(prefix="uchenik-sums-"))
         (folder / "Uchenik.exe").write_bytes(b"installer")
         bindir = Path(tempfile.mkdtemp(prefix="uchenik-fake-minisign-"))
-        fake = bindir / "minisign"
-        fake.write_text(
-            textwrap.dedent(
-                """\
-                #!/bin/sh
-                out=""
-                prev=""
-                for arg in "$@"; do
-                  if [ "$prev" = "-x" ]; then out="$arg"; fi
-                  prev="$arg"
-                done
-                printf 'signed\\n' > "$out"
-                """
-            ),
-            encoding="utf-8",
-        )
-        fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
+        if sys.platform == "win32":
+            fake = bindir / "minisign.cmd"
+            fake.write_text(
+                "\r\n".join(
+                    [
+                        "@echo off",
+                        "setlocal enabledelayedexpansion",
+                        "set prev=",
+                        ":loop",
+                        "if \"%~1\"==\"\" goto write",
+                        "if \"!prev!\"==\"-x\" set out=%~1",
+                        "set prev=%~1",
+                        "shift",
+                        "goto loop",
+                        ":write",
+                        ">\"%out%\" echo signed",
+                        "",
+                    ]
+                ),
+                encoding="utf-8",
+            )
+        else:
+            fake = bindir / "minisign"
+            fake.write_text(
+                textwrap.dedent(
+                    """\
+                    #!/bin/sh
+                    out=""
+                    prev=""
+                    for arg in "$@"; do
+                      if [ "$prev" = "-x" ]; then out="$arg"; fi
+                      prev="$arg"
+                    done
+                    printf 'signed\\n' > "$out"
+                    """
+                ),
+                encoding="utf-8",
+            )
+            fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
         env = os.environ.copy()
         env["PATH"] = str(bindir) + os.pathsep + env.get("PATH", "")
         env["UPDATE_SIGNING_KEY"] = "super-secret-update-key-file"
