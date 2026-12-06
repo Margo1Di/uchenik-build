@@ -94,7 +94,6 @@ jobs:
             --hidden-import aiohttp \
             --hidden-import telethon \
             --hidden-import opentele2 \
-            --collect-all opentele2 \
             --hidden-import sherpa_onnx \
             --collect-all sherpa_onnx \
             --collect-all av \
@@ -215,7 +214,6 @@ jobs:
             --hidden-import aiohttp \
             --hidden-import telethon \
             --hidden-import opentele2 \
-            --collect-all opentele2 \
             --hidden-import sherpa_onnx \
             --collect-all sherpa_onnx \
             --collect-all av \

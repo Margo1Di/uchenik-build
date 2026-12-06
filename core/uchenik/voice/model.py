@@ -16,8 +16,6 @@ import shutil
 import socket
 import subprocess
 import tarfile
-import urllib.error
-import urllib.request
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -278,6 +276,8 @@ def _gh_release():
 
 
 def _download(url: str, total_hint: int, already: int = 0, limit: int | None = None) -> bytes:
+    import urllib.request
+
     _check_url(url)
     ceiling = limit or MAX_ARCHIVE_BYTES
     request = urllib.request.Request(url, headers={"User-Agent": "UchenikVoice/0.1"})
@@ -371,6 +371,8 @@ def _network_error(exc: BaseException) -> VoiceError:
 
 
 def _is_offline(exc: BaseException) -> bool:
+    import urllib.error
+
     if isinstance(exc, (TimeoutError, socket.timeout, socket.gaierror, ConnectionError)):
         return True
     if isinstance(exc, urllib.error.URLError) and not isinstance(exc, urllib.error.HTTPError):
