@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>Ученик · Учимся вместе</title>
+  <link rel="stylesheet" href="style.css">
+  <style>
+    body { margin: 0; background: transparent; }
+    #panel { width: 320px; box-sizing: border-box; background: var(--surface, #fff); border: 1px solid var(--border, #d8ddd5); border-radius: 20px; padding: 12px; }
+    #panel header { border: 0; background: transparent; }
+    #feed { min-height: 48px; max-height: 120px; overflow: auto; }
+    #panel .composer { margin: 8px 0; }
+    #panel .field { flex: 1; }
+    body.compact #rest { display: none; }
+  </style>
+</head>
+<body class="light">
+  <div id="panel">
+    <header class="row between" data-tauri-drag-region>
+      <div class="row" data-tauri-drag-region>
+        <span class="logo" aria-hidden="true">У</span>
+        <div><b>Ученик</b><br><small>Учимся вместе</small></div>
+      </div>
+      <div class="row">
+        <button class="btn" type="button" id="compact" aria-label="Свернуть">−</button>
+        <button class="btn" type="button" id="expand" aria-label="Развернуть">□</button>
+      </div>
+    </header>
+    <div id="rest">
+      <div class="row section" id="streams">
+        <small id="hear">Слышу</small>
+        <small id="see">Вижу</small>
+        <small id="keep">Запоминаю</small>
+      </div>
+      <div id="feed" class="note section" role="log"></div>
+      <form class="composer" id="say">
+        <input class="field" id="text" placeholder="Написать Ученику…" aria-label="Написать Ученику">
+        <button class="btn" type="button" id="mic">Микрофон</button>
+        <button class="btn primary" type="submit" aria-label="Отправить">↑</button>
+      </form>
+      <div class="row">
+        <button class="btn" type="button" id="save">Сохранить мысль</button>
+        <button class="btn" type="button" id="quiet">Тихий режим</button>
+      </div>
+      <div class="row section">
+        <button class="btn" type="button" id="pause">Пауза</button>
+        <button class="btn" type="button" id="stop">Завершить</button>
+      </div>
+      <p id="status" role="status"></p>
+    </div>
+  </div>
+  <script>
+    const feed = document.getElementById("feed");
+    const status = document.getElementById("status");
+    function line(text) {
+      const row = document.createElement("p");
+      row.textContent = text;
+      feed.appendChild(row);
+      feed.scrollTop = feed.scrollHeight;
+    }
+    async function post(path, body) {
+      const response = await fetch(path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body || {}),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Не вышло.");
+      return data;
+    }
+    async function tick() {
+      try {
+        const data = await fetch("/v1/webinar").then((response) => response.json());
+        document.getElementById("hear").textContent = data.hear ? "● Слышу" : "Слышу";
+        document.getElementById("see").textContent = data.see ? "● Вижу" : "Вижу";
+        document.getElementById("keep").textContent = data.remember ? "● Запоминаю" : "Запоминаю";
+      } catch (error) {}
+    }
+    setInterval(tick, 1500);
+    tick();
+    document.getElementById("say").onsubmit = async (event) => {
+      event.preventDefault();
+      const input = document.getElementById("text");
+      const message = input.value.trim();
+      if (!message) return;
+      input.value = "";
+      line(message);
+      try {
+        const data = await post("/v1/dialogue", { message: message });
+        line(data.summary || data.answer || "Принял.");
+      } catch (error) {
+        status.textContent = error.message;
+      }
+    };
+    document.getElementById("mic").onclick = async () => {
+      try {
+        const data = await post("/v1/voice", { listening: true, mic_enabled: true });
+        status.textContent = data.note || "Микрофон включён. Говори в это окно.";
+      } catch (error) {
+        status.textContent = error.message;
+      }
+    };
+    document.getElementById("save").onclick = async () => {
+      const text = document.getElementById("text").value.trim() || (feed.innerText || "").trim();
+      try {
+        const data = await post("/v1/highlights", { text: text });
+        status.textContent = data.summary || "Мысль сохранена.";
+      } catch (error) {
+        status.textContent = error.message;
+      }
+    };
+    document.getElementById("quiet").onclick = async () => {
+      try {
+        await post("/v1/voice", { quiet: true });
+        status.textContent = "Тихий режим. Слушать урок это не мешает.";
+      } catch (error) {
+        status.textContent = error.message;
+      }
+    };
+    document.getElementById("pause").onclick = async () => {
+      try {
+        await post("/v1/webinar", { pause: true });
+        status.textContent = "Пауза.";
+      } catch (error) {
+        status.textContent = error.message;
+      }
+    };
+    document.getElementById("stop").onclick = async () => {
+      try {
+        const data = await post("/v1/webinar", { text: "" });
+        status.textContent = data.summary || "Завершил.";
+      } catch (error) {
+        status.textContent = error.message;
+      }
+    };
+    async function windowCall(name) {
+      const tauri = window.__TAURI__;
+      if (tauri && tauri.core) await tauri.core.invoke(name);
+    }
+    document.getElementById("compact").onclick = () => {
+      document.body.classList.add("compact");
+      windowCall("float_compact");
+    };
+    document.getElementById("expand").onclick = () => {
+      document.body.classList.remove("compact");
+      windowCall("float_restore");
+    };
+  </script>
+</body>
+</html>

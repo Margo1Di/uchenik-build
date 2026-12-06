@@ -207,6 +207,17 @@ jobs:
         env:
           PYTHONPATH: core
           UCHENIK_SKIP_LIVE_BROWSER: "1"
+      - name: Live MCP list for Claude Code and Codex
+        if: matrix.os == 'windows-latest'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v claude && ! command -v claude.cmd; then npm install -g @anthropic-ai/claude-code; fi
+          if ! command -v codex && ! command -v codex.cmd; then npm install -g @openai/codex; fi
+          prefix="$(npm prefix -g)"
+          if command -v cygpath >/dev/null; then prefix="$(cygpath -u "$prefix")"; fi
+          export PATH="$prefix:$PATH"
+          PYTHONPATH=core python3 probes/check-mcp-cli.py
       - name: Freeze core
         shell: bash
         run: |
@@ -333,6 +344,23 @@ jobs:
           else
             cp src-tauri/target/release/bundle/dmg/*.dmg "dist-release/${name}"
           fi
+      - name: Download the previous Windows installer
+        if: matrix.os == 'windows-latest'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/old"
+          gh release download uchenik-v0.1.9-47633999168 --repo Margo1Di/uchenik-build --pattern 'Uchenik_0.1.9_windows-setup.exe' --dir "$RUNNER_TEMP/old" --clobber
+          python3 -c 'import hashlib,pathlib,sys; p=pathlib.Path(sys.argv[1]); d=hashlib.sha256(p.read_bytes()).hexdigest(); assert d=="4c1fdf04bdf81ed9ba1a341e5c173ed2f0b8b0c624ccc4cf6caf617b05653107", d' "$RUNNER_TEMP/old/Uchenik_0.1.9_windows-setup.exe"
+          old="$RUNNER_TEMP/old/Uchenik_0.1.9_windows-setup.exe"
+          if command -v cygpath >/dev/null; then old="$(cygpath -w "$old")"; fi
+          {
+            echo "OLD_SETUP<<UCHENIK_OLD_END"
+            echo "$old"
+            echo "UCHENIK_OLD_END"
+          } >> "$GITHUB_ENV"
       - name: Capture the real app window
         shell: bash
         run: |
@@ -371,6 +399,7 @@ jobs:
             app-window.png
             app-connect.png
             app-learning.png
+            app-float.png
             app-chat.png
             app-knowledge.png
             app-notes.png

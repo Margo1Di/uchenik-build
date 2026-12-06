@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import unittest
 from pathlib import Path
 
@@ -22,6 +23,23 @@ class LabelTests(unittest.TestCase):
         self.assertIn("$LOCALAPPDATA\\Uchenik", conf)
         rust = (ROOT / "src-tauri" / "src" / "main.rs").read_text(encoding="utf-8")
         self.assertIn('windows_subsystem = "windows"', rust)
+        self.assertIn("assign_job", rust)
+        self.assertIn("taskkill", conf)
+        css = (ROOT / "ui" / "style.css").read_text(encoding="utf-8")
+        self.assertIn(".btn.back{position:sticky", css)
+        self.assertIn("#wizard-bar{position:sticky", css)
+        floating = (ROOT / "ui" / "float.html").read_text(encoding="utf-8")
+        for word in ("Учимся вместе", "Слышу", "Вижу", "Запоминаю", "Написать Ученику", "Микрофон", "Сохранить мысль", "Тихий режим", "Пауза", "Завершить"):
+            self.assertIn(word, floating)
+
+    def test_health_names_this_core(self):
+        os.environ["UCHENIK_TOKEN"] = "probe-token"
+        from uchenik.server import health
+
+        found = health()
+        self.assertEqual(found["name"], "uchenik")
+        self.assertEqual(found["token"], "probe-token")
+        self.assertEqual(found["version"], "0.1.9")
 
 
 if __name__ == "__main__":

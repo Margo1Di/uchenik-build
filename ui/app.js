@@ -1743,7 +1743,7 @@ document.getElementById("add-agent").onclick = async () => {
 };
 
 document.getElementById("webinar-start").onclick = async () => {
-  document.getElementById("lesson-float").hidden = false;
+  document.getElementById("lesson-float").hidden = true;
   capture({ start: true });
   try {
     const data = await api("/v1/webinar", {
@@ -1752,7 +1752,9 @@ document.getElementById("webinar-start").onclick = async () => {
       body: JSON.stringify({ start: true }),
     });
     document.getElementById("webinar-sound").textContent = data.label || "";
-    document.getElementById("webinar-status").textContent = "Окно урока поверх. Кадры идут. " + (data.label || "");
+    document.getElementById("webinar-status").textContent = "Окно «Учимся вместе» открыто. " + (data.label || "");
+    const tauri = window.__TAURI__;
+    if (tauri && tauri.core) await tauri.core.invoke("open_float");
     if (data.source === "mic") startWebinarMic();
   } catch (error) {
     document.getElementById("webinar-status").textContent = error.message;

@@ -1,5 +1,23 @@
 # Снимок настоящего окна после тихой установки. Пустой кадр роняет сборку.
 $ErrorActionPreference = "Stop"
+if ($env:OLD_SETUP -and (Test-Path $env:OLD_SETUP)) {
+  Write-Output "old setup $($env:OLD_SETUP)"
+  $oldInstall = Start-Process -FilePath $env:OLD_SETUP -ArgumentList "/S" -PassThru
+  if (-not $oldInstall.WaitForExit(180000)) {
+    Write-Output "old install timeout"
+    exit 1
+  }
+  Start-Sleep -Seconds 2
+  $oldExe = Get-ChildItem -Path $env:LOCALAPPDATA -Filter "uchenik.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+  if ($oldExe) {
+    $oldProc = Start-Process -FilePath $oldExe.FullName -PassThru
+    Start-Sleep -Seconds 8
+    if (-not $oldProc.HasExited) {
+      $oldProc.CloseMainWindow() | Out-Null
+      Start-Sleep -Seconds 2
+    }
+  }
+}
 $setup = Get-ChildItem -Path "src-tauri\target\release\bundle" -Filter "*.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
 if (-not $setup) {
   Write-Output "no setup"
@@ -20,6 +38,10 @@ foreach ($root in $roots) {
     Select-Object -First 1
   if ($exe) { break }
 }
+$preferred = Join-Path $env:LOCALAPPDATA "Uchenik\uchenik.exe"
+if (Test-Path $preferred) {
+  $exe = Get-Item $preferred
+}
 if (-not $exe) {
   Write-Output "no installed exe"
   exit 1
@@ -27,6 +49,26 @@ if (-not $exe) {
 Write-Output "exe $($exe.FullName)"
 Start-Process -FilePath $exe.FullName | Out-Null
 Start-Sleep -Seconds 12
+$port = "8765"
+$portFile = Join-Path $env:TEMP "uchenik-port.txt"
+$tokenFile = Join-Path $env:TEMP "uchenik-token.txt"
+if (Test-Path $portFile) { $port = (Get-Content $portFile -Raw).Trim() }
+if (-not (Test-Path $tokenFile)) {
+  Write-Output "NO_TOKEN"
+  exit 1
+}
+$token = (Get-Content $tokenFile -Raw).Trim()
+try {
+  $health = Invoke-RestMethod -Uri "http://127.0.0.1:${port}/health" -TimeoutSec 8
+} catch {
+  Write-Output "HEALTH_DOWN"
+  exit 1
+}
+if ($health.name -ne "uchenik" -or $health.token -ne $token) {
+  Write-Output "FOREIGN_CORE"
+  exit 1
+}
+Write-Output "OWN_CORE"
 Add-Type -AssemblyName System.Windows.Forms,System.Drawing
 $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 $bmp = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
@@ -62,6 +104,7 @@ function Save-Page([string]$Page, [string]$FileName) {
   }
 }
 Save-Page "learning" "app-learning.png"
+Save-Page "float" "app-float.png"
 python probes/check-catalog.py
 if ($LASTEXITCODE -ne 0) { Write-Output "CATALOG_MISSING"; exit 1 }
 Save-Page "chat" "app-chat.png"
@@ -113,5 +156,17 @@ if (-not $core) {
 $wav = Join-Path (Get-Location) "core\tests\fixtures\ru-short.wav"
 python probes/check-frozen.py $core.FullName $env:TEMP $wav
 if ($LASTEXITCODE -ne 0) { Write-Output "INSTALLED_CHECK_FAILED"; exit 1 }
-Get-Process | Where-Object { $_.ProcessName -match "uchenik" } | Stop-Process -Force -ErrorAction SilentlyContinue
+$window = Get-Process -Name "uchenik" -ErrorAction SilentlyContinue | Select-Object -First 1
+if ($window) {
+  $window.CloseMainWindow() | Out-Null
+  Start-Sleep -Seconds 3
+  if (-not $window.HasExited) { Stop-Process -Id $window.Id -Force }
+}
+Start-Sleep -Seconds 2
+$left = @(Get-Process | Where-Object { $_.ProcessName -like "uchenik*" })
+if ($left.Count -gt 0) {
+  Write-Output ("CORE_LEAK " + (($left | ForEach-Object { $_.ProcessName }) -join ","))
+  exit 1
+}
+Write-Output "NO_LEFTOVER"
 exit 0
