@@ -48,10 +48,24 @@ class IsolationTests(unittest.TestCase):
             secret.parent.rmdir()
 
     def test_mac_profile_does_not_use_file_exec(self):
-        text = _mac_profile(Path("/tmp/uchenik-work"))
+        work = Path("/tmp/uchenik-work")
+        text = _mac_profile(work)
         self.assertNotIn("file-exec", text)
-        for word in ("process-exec", "process-fork", "file-read*", "file-write*", "sysctl*", "mach-lookup"):
+        for word in ("process-exec", "process-fork", "file-read*", "file-write*", "sysctl*", "mach-lookup", "file-map-executable"):
             self.assertIn(word, text)
+        real = os.path.realpath(work)
+        self.assertIn(f'(allow file-write* (subpath "{real}"))', text)
+        parent = os.path.dirname(real)
+        self.assertNotIn(f'(allow file-read* (subpath "{parent}"))', text)
+        self.assertIn(f'(allow file-read-metadata (literal "{parent}"))', text)
+        self.assertTrue(text.strip().endswith("(deny network*)"))
+
+    def test_windows_existing_profile_code_is_success_zero(self):
+        from uchenik.kb.sandbox_win import hresult_code, hresult_ok
+
+        self.assertTrue(hresult_ok(0))
+        self.assertFalse(hresult_ok(-2147024713))
+        self.assertEqual(hresult_code(-2147024713), 0x800700B7)
 
     def test_missing_screen_does_not_grant(self):
         if os.name == "nt" or os.uname().sysname == "Darwin":

@@ -265,21 +265,24 @@ def _run_linux(workspace: Path, timeout: int) -> dict:
 
 
 def _run_mac(workspace: Path, timeout: int) -> dict:
-    profile = _mac_profile(workspace)
+    real = Path(os.path.realpath(workspace))
+    profile = _mac_profile(real)
     try:
         ran = quiet_run(
-            ["sandbox-exec", "-p", profile, sys.executable, str(workspace / "worker.py")],
+            ["sandbox-exec", "-p", profile, sys.executable, str(real / "worker.py")],
             timeout=timeout,
             capture_output=True,
             check=False,
-            env={"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "TMPDIR": str(workspace)},
-            cwd=str(workspace),
+            env={"PATH": "/usr/bin:/bin:/usr/local/bin", "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8", "TMPDIR": str(real)},
+            cwd=str(real),
         )
     except (TimeoutError, subprocess.TimeoutExpired):
         return {"ok": False, "detail": "Проверка не уложилась во время и остановлена."}
     if ran.returncode != 0:
-        detail = (ran.stderr or b"").decode("utf-8", "replace")[-400:].strip()
-        return {"ok": False, "detail": detail or "Песочница macOS не запустила проверку."}
+        err = (ran.stderr or b"").decode("utf-8", "replace").strip()
+        out = (ran.stdout or b"").decode("utf-8", "replace").strip()
+        detail = (err or out)[-400:]
+        return {"ok": False, "detail": f"{detail or 'Песочница macOS не запустила проверку.'} (код {ran.returncode})"}
     return {"ok": True}
 
 
@@ -320,26 +323,67 @@ def _run_plain(workspace: Path, timeout: int) -> dict:
 
 
 def _mac_profile(workspace: Path) -> str:
-    reads = [sys.base_prefix, os.path.dirname(os.path.realpath(sys.executable)), "/usr", "/System", "/Library", "/opt/homebrew", "/usr/local", "/bin", "/dev"]
+    """Профиль без file-exec: этой операции в sandbox-exec нет.
+
+    Чтение только у интерпретатора и рабочей папки. Соседний секрет в /var/folders
+    не попадает в file-read*: у предков папки разрешены лишь сведения о файле,
+    иначе dyld не дойдёт до python, а сама проверка увидит чужие файлы.
+    """
+    work = os.path.realpath(workspace)
+    roots = [
+        sys.base_prefix,
+        getattr(sys, "prefix", ""),
+        os.path.dirname(os.path.realpath(sys.executable)),
+        "/usr",
+        "/bin",
+        "/System",
+        "/System/Volumes/Preboot/Cryptexes",
+        "/Library",
+        "/opt/homebrew",
+        "/usr/local",
+        work,
+    ]
     lines = [
         "(version 1)",
         "(deny default)",
-        "(deny network*)",
         "(allow process-fork)",
         "(allow process-exec)",
         "(allow signal (target same-sandbox))",
         "(allow sysctl*)",
         "(allow mach-lookup)",
+        "(allow file-map-executable)",
         '(allow file-ioctl (literal "/dev/null"))',
+        '(allow file-ioctl (literal "/dev/dtracehelper"))',
         '(allow file-read* (literal "/dev/null"))',
         '(allow file-read* (literal "/dev/urandom"))',
+        '(allow file-read* (literal "/dev/random"))',
+        '(allow file-write* (literal "/dev/dtracehelper"))',
     ]
-    for path in reads:
-        if path and os.path.exists(path):
-            lines.append(f'(allow file-read* (subpath "{path}"))')
-    work = str(workspace)
+    allowed: set[str] = set()
+    parents: set[str] = set()
+    for path in roots:
+        if not path:
+            continue
+        real = os.path.realpath(path)
+        for candidate in (path, real):
+            if not candidate or candidate in allowed:
+                continue
+            if candidate != work and not os.path.exists(candidate):
+                continue
+            allowed.add(candidate)
+            lines.append(f'(allow file-read* (subpath "{candidate}"))')
+            lines.append(f'(allow file-map-executable (subpath "{candidate}"))')
+            parent = os.path.dirname(candidate)
+            while parent and parent not in parents:
+                parents.add(parent)
+                lines.append(f'(allow file-read-metadata (literal "{parent}"))')
+                if parent == "/":
+                    break
+                parent = os.path.dirname(parent)
     lines.append(f'(allow file-read* (subpath "{work}"))')
     lines.append(f'(allow file-write* (subpath "{work}"))')
+    lines.append(f'(allow file-map-executable (subpath "{work}"))')
+    lines.append("(deny network*)")
     return "\n".join(lines)
 
 

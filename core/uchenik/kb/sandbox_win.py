@@ -11,6 +11,22 @@ import sys
 from pathlib import Path
 
 
+# CreateAppContainerProfile и DeriveAppContainerSidFromAppContainerName возвращают HRESULT.
+# 0 — успех. -2147024713 и 0x800700B7 — один и тот же код: профиль уже есть.
+ALREADY_EXISTS = 0x800700B7
+
+
+def hresult_code(hr: int) -> int:
+    code = int(hr)
+    if code < 0:
+        code &= 0xFFFFFFFF
+    return code
+
+
+def hresult_ok(hr: int) -> bool:
+    return hresult_code(hr) == 0
+
+
 def run_in_container(workspace: Path, python: str, timeout: int) -> dict:
     if sys.platform != "win32":
         return {"ok": False, "detail": "Это не Windows. Проверку не запускаю."}
@@ -38,7 +54,7 @@ def _run(workspace: Path, python: str, timeout: int) -> dict:
     ]
     userenv.CreateAppContainerProfile.restype = ctypes.c_long
     userenv.DeriveAppContainerSidFromAppContainerName.argtypes = [wintypes.LPCWSTR, ctypes.POINTER(ctypes.c_void_p)]
-    userenv.DeriveAppContainerSidFromAppContainerName.restype = wintypes.BOOL
+    userenv.DeriveAppContainerSidFromAppContainerName.restype = ctypes.c_long
     advapi32.ConvertSidToStringSidW.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_wchar_p)]
     advapi32.ConvertSidToStringSidW.restype = wintypes.BOOL
     advapi32.FreeSid.argtypes = [ctypes.c_void_p]
@@ -46,18 +62,16 @@ def _run(workspace: Path, python: str, timeout: int) -> dict:
 
     sid = ctypes.c_void_p()
     name = "UchenikPractice"
-    already = 0x800700B7  # HRESULT -2147024713, профиль уже есть
     try:
-        hr = int(userenv.CreateAppContainerProfile(name, name, "Практика Ученика", None, 0, ctypes.byref(sid)))
+        hr = hresult_code(int(userenv.CreateAppContainerProfile(name, name, "Практика Ученика", None, 0, ctypes.byref(sid))))
     except OSError as exc:
-        hr = int(getattr(exc, "winerror", 0) or 0)
-    if hr < 0:
-        hr = hr & 0xFFFFFFFF
-    if hr == already:
+        hr = hresult_code(int(getattr(exc, "winerror", 0) or 0))
+    if hr == ALREADY_EXISTS:
         sid = ctypes.c_void_p()
-        if not userenv.DeriveAppContainerSidFromAppContainerName(name, ctypes.byref(sid)):
-            raise OSError("не удалось открыть уже существующий контейнер приложения")
-    elif hr != 0:
+        derived = hresult_code(int(userenv.DeriveAppContainerSidFromAppContainerName(name, ctypes.byref(sid))))
+        if not hresult_ok(derived) or not sid.value:
+            raise OSError(f"не удалось открыть уже существующий контейнер приложения ({derived})")
+    elif not hresult_ok(hr):
         raise OSError(f"контейнер приложения не создан ({hr})")
     text = ctypes.c_wchar_p()
     if not advapi32.ConvertSidToStringSidW(sid, ctypes.byref(text)) or not text.value:
@@ -149,7 +163,7 @@ def _run(workspace: Path, python: str, timeout: int) -> dict:
         ctypes.byref(process),
     )
     if not created:
-        raise OSError("контейнер не запустил проверку")
+        raise OSError(f"контейнер не запустил проверку ({ctypes.get_last_error()})")
     job = kernel32.CreateJobObjectW(None, None)
     if job:
         kernel32.AssignProcessToJobObject(job, process.hProcess)
