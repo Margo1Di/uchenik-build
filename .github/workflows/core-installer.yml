@@ -322,13 +322,26 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
           WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           set -euo pipefail
           # Значения секретов не печатаются. Пустая переменная снимается, и сборка остаётся без подписи.
           python probes/signing-status.py > signing-status.json
-          for name in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID WINDOWS_CERTIFICATE WINDOWS_CERTIFICATE_PASSWORD; do
+          for name in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID WINDOWS_CERTIFICATE WINDOWS_CERTIFICATE_PASSWORD TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD; do
             if [ -z "${!name:-}" ]; then unset "$name" || true; fi
           done
+          python3 - << 'PY'
+          import json
+          import os
+          from pathlib import Path
+          path = Path("src-tauri/tauri.conf.json")
+          conf = json.loads(path.read_text(encoding="utf-8"))
+          pubkey = ((conf.get("plugins") or {}).get("updater") or {}).get("pubkey") or ""
+          if os.environ.get("TAURI_SIGNING_PRIVATE_KEY", "").strip() and pubkey.strip():
+              conf.setdefault("bundle", {})["createUpdaterArtifacts"] = True
+              path.write_text(json.dumps(conf, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+          PY
           npx tauri build --bundles ${{ matrix.bundles }}
       - name: Stage Latin installer name
         shell: bash

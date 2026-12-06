@@ -101,10 +101,12 @@ class UpdateSourceTests(unittest.TestCase):
         env = dict(os.environ)
         env["WINDOWS_CERTIFICATE"] = "super-secret-certificate"
         env["WINDOWS_CERTIFICATE_PASSWORD"] = "super-secret-password"
+        env["TAURI_SIGNING_PRIVATE_KEY"] = "super-secret-minisign"
         done = subprocess.run([sys.executable, str(script)], capture_output=True, text=True, env=env, check=True)
         self.assertNotIn("super-secret", done.stdout)
         data = json.loads(done.stdout)
         self.assertTrue(data["windows_signing_ready"])
+        self.assertTrue(data["updater_ready"])
         self.assertFalse(data["purchased"])
         self.assertFalse(data["macos_signing_ready"])
 

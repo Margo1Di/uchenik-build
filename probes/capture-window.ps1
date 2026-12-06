@@ -1,5 +1,7 @@
 # Снимок настоящего окна после тихой установки. Пустой кадр роняет сборку.
 $ErrorActionPreference = "Stop"
+$upgradeMarker = $null
+$oldPids = @()
 if ($env:OLD_SETUP -and (Test-Path $env:OLD_SETUP)) {
   Write-Output "old setup $($env:OLD_SETUP)"
   $oldInstall = Start-Process -FilePath $env:OLD_SETUP -ArgumentList "/S" -PassThru
@@ -9,14 +11,31 @@ if ($env:OLD_SETUP -and (Test-Path $env:OLD_SETUP)) {
   }
   Start-Sleep -Seconds 2
   $oldExe = Get-ChildItem -Path $env:LOCALAPPDATA -Filter "uchenik.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
-  if ($oldExe) {
-    $oldProc = Start-Process -FilePath $oldExe.FullName -PassThru
-    Start-Sleep -Seconds 8
-    if (-not $oldProc.HasExited) {
-      $oldProc.CloseMainWindow() | Out-Null
-      Start-Sleep -Seconds 2
-    }
+  if (-not $oldExe) {
+    Write-Output "OLD_EXE_MISSING"
+    exit 1
   }
+  $dataHome = if ($env:UCHENIK_HOME) { $env:UCHENIK_HOME } else { Join-Path $env:APPDATA "Uchenik" }
+  New-Item -ItemType Directory -Force -Path $dataHome | Out-Null
+  $upgradeMarker = Join-Path $dataHome "upgrade-keep.txt"
+  Set-Content -LiteralPath $upgradeMarker -Value "keep-uchenik-data" -Encoding ascii
+  Start-Process -FilePath $oldExe.FullName | Out-Null
+  Start-Sleep -Seconds 8
+  $oldDir = $oldExe.DirectoryName
+  Get-CimInstance Win32_Process | ForEach-Object {
+    $exePath = $_.ExecutablePath
+    if (-not $exePath) { return }
+    if (-not $exePath.StartsWith($oldDir, [System.StringComparison]::OrdinalIgnoreCase)) { return }
+    $cmd = $_.CommandLine
+    if ($cmd -and ($cmd -match '(?i)(^|\s)mcp(\s|$)')) { return }
+    if ($_.Name -match 'mcp') { return }
+    $oldPids += $_.ProcessId
+  }
+  if ($oldPids.Count -lt 1) {
+    Write-Output "OLD_NOT_RUNNING"
+    exit 1
+  }
+  Write-Output ("OLD_RUNNING " + ($oldPids -join ","))
 }
 $setup = Get-ChildItem -Path "src-tauri\target\release\bundle" -Filter "*.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
 if (-not $setup) {
@@ -69,6 +88,25 @@ if ($health.name -ne "uchenik" -or $health.token -ne $token) {
   exit 1
 }
 Write-Output "OWN_CORE"
+if ($upgradeMarker) {
+  if (-not (Test-Path -LiteralPath $upgradeMarker)) {
+    Write-Output "DATA_LOST"
+    exit 1
+  }
+  $kept = (Get-Content -LiteralPath $upgradeMarker -Raw).Trim()
+  if ($kept -ne "keep-uchenik-data") {
+    Write-Output "DATA_LOST"
+    exit 1
+  }
+  foreach ($id in $oldPids) {
+    $still = Get-Process -Id $id -ErrorAction SilentlyContinue
+    if ($still) {
+      Write-Output "OLD_PROCESS $id"
+      exit 1
+    }
+  }
+  Write-Output ("UPGRADE_OK " + $health.version)
+}
 Add-Type -AssemblyName System.Windows.Forms,System.Drawing
 $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 $bmp = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
