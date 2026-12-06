@@ -41,6 +41,7 @@ class ConnectTests(unittest.TestCase):
     def setUp(self):
         self.home = Path(tempfile.mkdtemp(prefix="uchenik-home-"))
         os.environ["UCHENIK_HOME"] = tempfile.mkdtemp(prefix="uchenik-data-")
+        os.environ["UCHENIK_SKIP_OPEN"] = "1"
 
     def test_vscode_backup_and_undo_keep_other_servers(self):
         folder = self.home / "Library" / "Application Support" / "Code"
@@ -55,8 +56,10 @@ class ConnectTests(unittest.TestCase):
         result = handle_request({"id": "vscode", "confirm": prepared["preview_id"]}, self.home, "Darwin")
         found = {item["id"]: item for item in list_apps(self.home, "Darwin")}
         self.assertTrue(found["vscode"]["installed"])
-        self.assertFalse(found["cherry"]["can_connect"])
+        self.assertTrue(found["cherry"]["can_connect"])
+        self.assertIn("Install", found["cherry"]["plain"])
         self.assertTrue(found["chatgpt"]["can_connect"])
+        self.assertIn("Обычный чат ChatGPT", found["chatgpt"]["plain"])
         for item in found.values():
             self.assertNotIn("~/", item["plain"])
             self.assertNotIn("mcp.json", item["plain"])
@@ -65,14 +68,14 @@ class ConnectTests(unittest.TestCase):
         self.assertIn("127.0.0.1", snippet()["http"])
         self.assertNotIn("0.0.0.0", snippet()["http"] + snippet()["stdio"])
         self.assertEqual(result["status"], "completed", result)
-        self.assertIn("Перезапусти VS Code", result["summary"])
+        self.assertIn("Открой VS Code", result["summary"])
         self.assertNotIn("SECRET", prepared["preview"])
         saved = json.loads(config.read_text(encoding="utf-8"))
         self.assertEqual(saved["servers"]["other"]["command"], "keep")
         self.assertEqual(saved["servers"]["uchenik"]["type"], "stdio")
         undone = handle_request({"id": "vscode", "undo": True}, self.home, "Darwin")
         self.assertEqual(undone["status"], "completed")
-        self.assertIn("Перезапусти", undone["summary"])
+        self.assertIn("Открой", undone["summary"])
         restored = json.loads(config.read_text(encoding="utf-8"))
         self.assertNotIn("uchenik", restored["servers"])
         self.assertEqual(restored["servers"]["other"]["command"], "keep")
@@ -104,7 +107,7 @@ class ConnectTests(unittest.TestCase):
         self.assertNotIn("поиск_в_знаниях", skill)
         for path, blob in kept.items():
             self.assertEqual(path.read_bytes(), blob, str(path))
-        self.assertIn("Перезапусти", result["summary"])
+        self.assertIn("Открой", result["summary"])
         toml = (self.home / ".codex" / "config.toml").read_text(encoding="utf-8")
         self.assertIn("[mcp_servers.uchenik]", toml)
         self.assertNotIn("AGENTS.md", toml)
@@ -153,7 +156,7 @@ class ConnectTests(unittest.TestCase):
         self.assertIn("[other]", toml)
         self.assertEqual(sum(1 for line in toml.splitlines() if line.strip() == "[mcp_servers.uchenik]"), 1)
         self.assertNotIn("Ученик", toml)
-        self.assertIn("Перезапусти", result["summary"])
+        self.assertIn("Открой", result["summary"])
 
     def test_prepare_does_not_write_and_stale_confirm_is_refused(self):
         _extensions(self.home)
@@ -181,7 +184,7 @@ class ConnectTests(unittest.TestCase):
         self.assertEqual(saved["mcpServers"]["uchenik"]["args"][-1], "mcp")
         self.assertIn("uchenik_search", prepared["preview"])
         self.assertIn("[mcp_servers.uchenik]", (self.home / ".codex" / "config.toml").read_text(encoding="utf-8"))
-        self.assertIn("Перезапусти", result["summary"])
+        self.assertIn("Открой", result["summary"])
         self.assertTrue((self.home / ".claude" / "agents" / "uchenik.md").is_file())
         seen = cli_sees(self.home, "claude")
         if seen is not None:
@@ -214,7 +217,7 @@ class ConnectTests(unittest.TestCase):
             prepared, result = _confirm({"id": app_id}, home)
             self.assertEqual(prepared["status"], "needs_confirm", app_id)
             self.assertEqual(result["status"], "completed", result)
-            self.assertIn("Перезапусти", result["summary"])
+            self.assertIn("Открой", result["summary"])
             if app_id == "windsurf":
                 editor = json.loads((home / ".codeium" / "windsurf" / "mcp_config.json").read_text(encoding="utf-8"))
                 cascade = json.loads((home / ".config" / "devin" / "mcp_config.json").read_text(encoding="utf-8"))
@@ -243,7 +246,7 @@ class ConnectTests(unittest.TestCase):
         self.assertIn("uchenik", text)
         cherry = handle_request({"id": "cherry"}, home, "Darwin")
         self.assertEqual(cherry["status"], "failed")
-        self.assertIn("нельзя", cherry["summary"])
+        self.assertIn("не найден", cherry["summary"])
         self.assertNotIn("скопир", cherry["summary"].lower())
         chatgpt = handle_request({"id": "chatgpt"}, home, "Darwin")
         self.assertEqual(chatgpt["status"], "failed")
@@ -281,6 +284,54 @@ class ConnectTests(unittest.TestCase):
         saved = json.loads(path.read_text(encoding="utf-8"))
         self.assertTrue(saved["mcpServers"]["uchenik"]["active"])
         self.assertIn(str(path), prepared["preview"])
+
+    def test_cherry_link_asks_install_and_chatgpt_is_codex_only(self):
+        import base64
+        from urllib.parse import parse_qs, unquote, urlparse
+
+        folder = self.home / "Library" / "Application Support" / "Cherry Studio"
+        folder.mkdir(parents=True)
+        (self.home / "Library" / "Application Support" / "Programs" / "ChatGPT").mkdir(parents=True)
+        (self.home / ".codex").mkdir()
+        prepared = handle_request({"id": "cherry"}, self.home, "Darwin")
+        self.assertEqual(prepared["status"], "needs_confirm", prepared)
+        self.assertEqual(prepared["confirm_label"], "Открыть Cherry")
+        self.assertIn("Install", prepared["preview"])
+        self.assertNotIn("isActive", prepared["preview"])
+        result = handle_request({"id": "cherry", "confirm": prepared["preview_id"]}, self.home, "Darwin")
+        url = result["open_url"]
+        self.assertTrue(url.startswith("cherrystudio://mcp/install?servers="))
+        encoded = parse_qs(urlparse(url).query)["servers"][0]
+        payload = json.loads(base64.b64decode(unquote(encoded)))
+        server = payload["mcpServers"]["uchenik"]
+        self.assertEqual(server["type"], "stdio")
+        self.assertEqual(server["name"], "uchenik")
+        self.assertEqual(server["args"][-1], "mcp")
+        self.assertNotIn("isActive", server)
+        self.assertFalse(any(folder.rglob("*.json")))
+        chat = handle_request({"id": "chatgpt"}, self.home, "Darwin")
+        self.assertEqual(chat["status"], "needs_confirm")
+        self.assertIn("обычного чата ChatGPT", chat["preview"])
+        plain = {item["id"]: item for item in list_apps(self.home, "Darwin")}["chatgpt"]["plain"]
+        self.assertIn("Обычный чат ChatGPT", plain)
+        self.assertIn("config.toml", chat["preview"])
+
+    def test_restart_button_waits_for_confirmation(self):
+        folder = self.home / "Library" / "Application Support" / "Code"
+        folder.mkdir(parents=True)
+        os.environ["UCHENIK_RUNNING_FOR_TEST"] = "vscode"
+        try:
+            prepared, result = _confirm({"id": "vscode"}, self.home)
+            self.assertTrue(result["restart"][0]["running"])
+            self.assertIn("Перезапустить VS Code", result["summary"])
+            self.assertNotIn("Перезапустил", result["summary"])
+            done = handle_request({"id": "vscode", "confirm_restart": True}, self.home, "Darwin")
+            self.assertEqual(done["summary"], "Перезапустил VS Code.")
+        finally:
+            os.environ.pop("UCHENIK_RUNNING_FOR_TEST", None)
+        idle = handle_request({"id": "vscode", "confirm_restart": True}, self.home, "Darwin")
+        self.assertEqual(idle["status"], "failed")
+        self.assertIn("не запущена", idle["summary"])
 
     def test_http_mcp_searches_without_a_model(self):
         answer = handle({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})

@@ -50,7 +50,7 @@ def main() -> int:
         print("PREVIEW_LEAK")
         return 1
     result = handle_request({"vscode": True, "confirm": prepared["preview_id"]}, home, system)
-    if result.get("status") != "completed" or "Перезапусти" not in result.get("summary", ""):
+    if result.get("status") != "completed" or "Открой" not in result.get("summary", ""):
         print("CONNECT_FAILED", result)
         return 1
     for relative in ("AGENTS.md", ".claude/CLAUDE.md", ".codex/AGENTS.md", ".kimi-code/AGENTS.md"):
@@ -84,6 +84,7 @@ def main() -> int:
         env = os.environ.copy()
         env["HOME"] = str(home)
         env["USERPROFILE"] = str(home)
+        env["CODEX_HOME"] = str(home / ".codex")
         env["NO_PROXY"] = "*"
         try:
             done = subprocess.run(

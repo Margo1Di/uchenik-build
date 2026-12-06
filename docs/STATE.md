@@ -17,6 +17,6 @@ CI и локальные автотесты — это SYNTHETIC_PASS.
 | P-04 | SYNTHETIC_PASS | Локально `claude mcp list` и `claude mcp get uchenik` показали `Connected`, `codex mcp list` показал `uchenik`. Вызов `uchenik_submit_task` через мост вернул `queued`. На ноутбуке владелицы не проверялось |
 | BUILD-10, часть MCP | SYNTHETIC_PASS | Те же тесты, что R17. Привязка бота в окне — другая зона |
 | A12 | SYNTHETIC_PASS | Список клиентов и отрицательная инструкция в навыке. Живой отрицательный маршрут моделью не запускался |
-| G5 | SYNTHETIC_PASS | Пути сверены с документацией программ. Cherry Studio честно без файла. ChatGPT пишет общий с Codex `config.toml` |
+| G5 | SYNTHETIC_PASS | Пути сверены с документацией. ChatGPT подключает Codex, в том числе Codex внутри программы, не обычный чат. Cherry открывает `cherrystudio://mcp/install`, человек жмёт Install |
 | CLIENT-VSC | SYNTHETIC_PASS | VS Code `mcp.json` (`servers`), Claude Code, Codex, Kimi. Живой вызов на её машине — нет |
 | CLIENT-DESKTOP | SYNTHETIC_PASS | Файлы Cursor, Claude Desktop, Windsurf (оба documented пути), LM Studio, Jan (`active`), Zed (строка `command`, на Windows `%APPDATA%\Zed`). Комментарии Zed не переписываем. Установленных десктопных программ в этой среде нет |

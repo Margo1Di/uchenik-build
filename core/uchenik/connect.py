@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import os
@@ -14,6 +15,7 @@ import shutil
 import subprocess
 import sys
 import time
+import urllib.parse
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -134,7 +136,7 @@ def list_apps(home: Path | None = None, system: str | None = None) -> list[dict]
                 "installed": installed,
                 "connected": connected,
                 "can_write": bool(spec.get("planner")) and installed,
-                "can_connect": bool(spec.get("planner")),
+                "can_connect": bool(spec.get("planner") or spec.get("protocol")),
                 "install": spec.get("install") or "",
                 "note": spec["plain"],
                 "plain": spec["plain"],
@@ -145,6 +147,8 @@ def list_apps(home: Path | None = None, system: str | None = None) -> list[dict]
 
 
 def handle_request(payload: dict, home: Path | None = None, system: str | None = None) -> dict:
+    if payload.get("confirm_restart"):
+        return restart_app(str(payload.get("id") or ""), home, system)
     if payload.get("install"):
         return open_install(str(payload.get("install") or ""), home, system)
     if payload.get("undo"):
@@ -163,6 +167,8 @@ def prepare_app(app_id: str, home: Path | None = None, system: str | None = None
     spec = _one(app_id, home, system)
     if spec is None:
         return {"status": "failed", "summary": "Такой программы в списке нет."}
+    if spec.get("protocol") == "cherry":
+        return _prepare_cherry(home or Path.home(), system or _system())
     if not spec.get("planner"):
         return {"status": "failed", "summary": spec["plain"]}
     home = home or Path.home()
@@ -205,7 +211,7 @@ def undo_app(app_id: str, home: Path | None = None, system: str | None = None) -
             _write_state(state)
     except OSError:
         return {"status": "failed", "summary": "Не удалось вернуть файлы. Они остались как были, если копия не читается."}
-    return {"status": "completed", "summary": f"Вернул настройки {title}. Перезапусти {title}."}
+    return _finish([app_id], home or Path.home(), system or _system(), f"Вернул настройки {title}.")
 
 
 def open_install(app_id: str, home: Path | None = None, system: str | None = None) -> dict:
@@ -222,9 +228,207 @@ def open_install(app_id: str, home: Path | None = None, system: str | None = Non
     return {"status": "completed", "summary": "Открыл страницу, где её можно поставить."}
 
 
+def _finish(app_ids: list[str], home: Path, system: str, lead: str) -> dict:
+    running = _running_ids(app_ids)
+    parts = [lead]
+    restart = []
+    for app_id in app_ids:
+        spec = _one(app_id, home, system)
+        title = spec["title"] if spec else app_id
+        label = (spec.get("label") or title) if spec else title
+        is_on = bool(running.get(app_id))
+        restart.append({"id": app_id, "title": title, "running": is_on})
+        if is_on:
+            parts.append(f"{label} сейчас открыта. Перезапуск только по кнопке «Перезапустить {title}».")
+        else:
+            parts.append(f"Открой {label}.")
+    return {"status": "completed", "summary": " ".join(parts), "restart": restart}
+
+
+def _prepare_cherry(home: Path, system: str) -> dict:
+    spec = _one("cherry", home, system)
+    if spec is None or not _installed(spec, home):
+        return {"status": "failed", "summary": "Cherry Studio на этом компьютере не найден."}
+    url = _cherry_url(core_launch())
+    preview_id = hashlib.sha256(url.encode("utf-8")).hexdigest()[:32]
+    display = (
+        "Файл Cherry не пишется. Откроется её собственная ссылка.\n"
+        "Там нажми Install и подтверди добавление Ученика.\n"
+        + _cherry_server_text(core_launch())
+    )
+    record = {"app_id": "cherry", "preview_id": preview_id, "at": time.time(), "changes": [], "open_url": url}
+    with _lock():
+        stored = _previews()
+        now = time.time()
+        stored = {key: value for key, value in stored.items() if now - float(value.get("at") or 0) < 3600}
+        stored[preview_id] = record
+        _write_previews(stored)
+    return {
+        "status": "needs_confirm",
+        "summary": "Вот что откроется в Cherry Studio. Если так и нужно, нажми «Открыть Cherry».",
+        "preview_id": preview_id,
+        "preview": display,
+        "confirm_label": "Открыть Cherry",
+        "proposal": {"id": preview_id, "summary": "Ссылка Cherry Studio.", "files": [{"path": "cherrystudio://mcp/install", "display": display}]},
+    }
+
+
+def _cherry_server_text(launch: dict) -> str:
+    return json.dumps({"mcpServers": {"uchenik": _cherry_server(launch)}}, ensure_ascii=False, indent=2)
+
+
+def _cherry_server(launch: dict) -> dict:
+    server = {"name": "uchenik", "type": "stdio", "command": launch["command"], "args": list(launch["args"])}
+    if launch.get("env"):
+        server["env"] = {str(key): str(value) for key, value in launch["env"].items()}
+    return server
+
+
+def _cherry_url(launch: dict) -> str:
+    raw = json.dumps({"mcpServers": {"uchenik": _cherry_server(launch)}}, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    token = base64.b64encode(raw).decode("ascii")
+    return "cherrystudio://mcp/install?servers=" + urllib.parse.quote(token, safe="")
+
+
+def _open_recorded_link(record: dict, preview_id: str) -> dict:
+    url = str(record.get("open_url") or "")
+    if record.get("preview_id") != preview_id or not url.startswith("cherrystudio://mcp/install?servers="):
+        return {"status": "failed", "summary": "Ссылка Cherry устарела. Открой её ещё раз."}
+    _drop_preview(preview_id)
+    try:
+        _open_scheme(url)
+    except OSError:
+        return {"status": "failed", "summary": "Cherry Studio не открылась. Поставь её и нажми ещё раз.", "open_url": url}
+    return {
+        "status": "completed",
+        "summary": "Открыл Cherry Studio. Там нажми Install и подтверди добавление Ученика. Пока не подтвердишь, он не включится.",
+        "open_url": url,
+        "restart": [],
+    }
+
+
+def _open_scheme(url: str) -> None:
+    if not url.startswith("cherrystudio://mcp/install?servers="):
+        raise OSError("scheme")
+    if os.environ.get("UCHENIK_SKIP_OPEN") == "1":
+        return
+    if sys.platform == "win32":
+        os.startfile(url)  # noqa: S606 — только собранная нами ссылка cherrystudio://
+        return
+    opener = "open" if sys.platform == "darwin" else "xdg-open"
+    subprocess.Popen([opener, url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def restart_app(app_id: str, home: Path | None = None, system: str | None = None) -> dict:
+    home = home or Path.home()
+    system = system or _system()
+    spec = _one(app_id, home, system)
+    if spec is None:
+        return {"status": "failed", "summary": "Такой программы в списке нет."}
+    title = spec["title"]
+    if not _running_ids([app_id]).get(app_id):
+        return {"status": "failed", "summary": f"{title} сейчас не запущена. Открой {title}."}
+    if os.environ.get("UCHENIK_RUNNING_FOR_TEST") is not None:
+        return {"status": "completed", "summary": f"Перезапустил {title}."}
+    if not _restart_process(app_id, spec, system):
+        return {"status": "failed", "summary": f"Не смог закрыть {title} и открыть снова. Закрой её сам и открой."}
+    if app_id in {"claude-code", "codex", "kimi"}:
+        return {"status": "completed", "summary": f"Закрыл {title}. Открой его снова."}
+    return {"status": "completed", "summary": f"Перезапустил {title}."}
+
+
 def connect_app(app_id: str, home: Path | None = None, system: str | None = None) -> dict:
     """Без подтверждения ничего не пишет: только показывает правку."""
     return prepare_app(app_id, home, system)
+
+
+_IMAGES = {
+    "vscode": ("Code", "Code.exe"),
+    "claude-code": ("claude", "claude.exe"),
+    "codex": ("codex", "codex.exe"),
+    "kimi": ("kimi", "kimi.exe"),
+    "cursor": ("Cursor", "Cursor.exe"),
+    "claude-desktop": ("Claude", "Claude.exe"),
+    "chatgpt": ("ChatGPT", "ChatGPT.exe"),
+    "windsurf": ("Windsurf", "Windsurf.exe"),
+    "lmstudio": ("LM Studio", "LM Studio.exe"),
+    "jan": ("Jan", "Jan.exe"),
+    "zed": ("zed", "Zed", "zed.exe"),
+}
+
+_MAC_APP = {
+    "vscode": "Visual Studio Code",
+    "cursor": "Cursor",
+    "claude-desktop": "Claude",
+    "chatgpt": "ChatGPT",
+    "windsurf": "Windsurf",
+    "lmstudio": "LM Studio",
+    "jan": "Jan",
+    "zed": "Zed",
+}
+
+
+def _running_ids(app_ids: list[str]) -> dict[str, bool]:
+    override = os.environ.get("UCHENIK_RUNNING_FOR_TEST")
+    if override is not None:
+        allowed = {item for item in override.split(",") if item}
+        return {app_id: app_id in allowed for app_id in app_ids}
+    return {app_id: _process_running(app_id) for app_id in app_ids}
+
+
+def _process_running(app_id: str) -> bool:
+    for name in _IMAGES.get(app_id, ()):
+        try:
+            if sys.platform == "win32":
+                if not name.lower().endswith(".exe"):
+                    continue
+                result = subprocess.run(
+                    ["tasklist", "/FI", f"IMAGENAME eq {name}", "/NH"],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                if name.lower() in (result.stdout or "").lower():
+                    return True
+            else:
+                result = subprocess.run(
+                    ["pgrep", "-x", name],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    check=False,
+                )
+                if result.returncode == 0:
+                    return True
+        except OSError:
+            continue
+    return False
+
+
+def _restart_process(app_id: str, spec: dict, system: str) -> bool:
+    if system == "Darwin" and app_id in _MAC_APP:
+        app = _MAC_APP[app_id]
+        subprocess.run(
+            ["osascript", "-e", f'tell application "{app}" to quit'],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+        subprocess.Popen(["open", "-a", app], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return True
+    if system == "Darwin":
+        for name in _IMAGES.get(app_id, ()):
+            subprocess.run(["pkill", "-x", name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+        return True
+    if system != "Windows":
+        return False
+    for name in _IMAGES.get(app_id, ()):
+        if name.lower().endswith(".exe"):
+            subprocess.run(["taskkill", "/IM", name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+    exe = spec.get("app")
+    if isinstance(exe, Path) and exe.is_file() and app_id not in {"claude-code", "codex", "kimi"}:
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)
+        subprocess.Popen([str(exe)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=flags)
+    return True
 
 
 def connect_vscode_bundle(home: Path | None = None, system: str | None = None) -> dict:
@@ -239,6 +443,8 @@ def _apply_id(app_id: str, preview_id: str, home: Path | None, system: str | Non
             record = _previews().get(preview_id)
             if not record or record.get("app_id") != app_id:
                 return {"status": "failed", "summary": "Правка устарела. Открой её ещё раз."}
+            if record.get("open_url"):
+                return _open_recorded_link(record, preview_id)
             changes = [_change_from(item) for item in record["changes"]]
             if _preview_id(app_id, changes) != preview_id:
                 return {"status": "failed", "summary": "Правка устарела. Открой её ещё раз."}
@@ -280,7 +486,11 @@ def _apply_id(app_id: str, preview_id: str, home: Path | None, system: str | Non
         return {"status": "failed", "summary": "Не записал настройку и вернул файлы, которые успел затронуть."}
     titles = _titles(changes, home, system or _system())
     names = ", ".join(titles)
-    return {"status": "completed", "summary": f"Подключено: {names}. Перезапусти {names}."}
+    app_ids = []
+    for change in changes:
+        if change.app_id not in app_ids:
+            app_ids.append(change.app_id)
+    return _finish(app_ids, home, system or _system(), f"Подключено: {names}.")
 
 
 def _store_preview(app_id: str, changes: list[_Change], home: Path, system: str) -> dict:
@@ -327,7 +537,7 @@ def _titles(changes: list[_Change], home: Path, system: str) -> list[str]:
     order = []
     for change in changes:
         spec = _one(change.app_id, home, system)
-        title = spec["title"] if spec else change.app_id
+        title = (spec.get("label") or spec["title"]) if spec else change.app_id
         if title not in order:
             order.append(title)
     return order
@@ -443,7 +653,11 @@ def _plan_codex(path: Path, launch: dict, app_id: str) -> _Change:
                 continue
             block += f"{key} = {json.dumps(value, ensure_ascii=False)}\n"
     after = (text + block).strip() + "\n"
-    shared = "Файл общий с ChatGPT.\n" if app_id == "codex" else "Файл общий с Codex.\n"
+    shared = (
+        "Файл Codex. Его же читает Codex внутри программы ChatGPT. Обычный чат ChatGPT этот файл не читает.\n"
+        if app_id == "codex"
+        else "Это файл Codex, не обычного чата ChatGPT. Его читает Codex и Codex внутри программы ChatGPT.\n"
+    )
     display = f"{shared}Файл: {path}\nМеняю только таблицу [mcp_servers.uchenik]. Остальное остаётся.\n{block.strip()}\n"
     return _Change(app_id, path, before, after, display)
 
@@ -641,12 +855,13 @@ def _specs(home: Path, system: str) -> list[dict]:
         {
             "id": "chatgpt",
             "title": "ChatGPT",
+            "label": "Codex в ChatGPT",
             "app": _first(Path("/Applications/ChatGPT.app"), local / "Programs" / "ChatGPT"),
             "config": home / ".codex" / "config.toml",
             "marker": ("toml", "uchenik"),
             "planner": "chatgpt",
             "install": "https://chatgpt.com/download",
-            "plain": "ChatGPT читает тот же файл, что и Codex. Кнопка запишет подключение туда.",
+            "plain": "Кнопка подключает Codex, в том числе Codex внутри программы ChatGPT. Обычный чат ChatGPT так не подключается.",
         },
         {
             "id": "windsurf",
@@ -675,8 +890,9 @@ def _specs(home: Path, system: str) -> list[dict]:
             "config": None,
             "marker": None,
             "planner": None,
+            "protocol": "cherry",
             "install": "https://www.cherry-ai.com/",
-            "plain": "Cherry Studio хранит подключение внутри программы. Отдельного файла нет, одной кнопкой записать нельзя.",
+            "plain": "Кнопка откроет Cherry Studio. Там нажми Install и подтверди добавление Ученика. Пока не подтвердишь, он не включится.",
         },
         {
             "id": "jan",

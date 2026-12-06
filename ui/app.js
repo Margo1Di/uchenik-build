@@ -404,11 +404,12 @@ function showConnectPreview(box, prepared, body) {
     button.className = "btn primary";
     button.type = "button";
     button.dataset.confirmWrite = "1";
-    button.textContent = "Записать";
+    button.textContent = prepared.confirm_label || "Записать";
     box.insertAdjacentElement("afterend", button);
   }
   button.hidden = false;
   button.disabled = false;
+  button.textContent = prepared.confirm_label || "Записать";
   button.onclick = async () => {
     button.disabled = true;
     try {
@@ -419,6 +420,7 @@ function showConnectPreview(box, prepared, body) {
       });
       box.textContent = result.summary || "";
       button.hidden = true;
+      offerRestart(box, result);
       if (result.status === "completed") {
         wizardLinked = true;
         paintWizardBar();
@@ -430,6 +432,35 @@ function showConnectPreview(box, prepared, body) {
       button.disabled = false;
     }
   };
+}
+
+function offerRestart(box, result) {
+  if (!box || !box.parentElement) return;
+  box.parentElement.querySelectorAll("[data-restart-app]").forEach((node) => node.remove());
+  for (const item of result.restart || []) {
+    if (!item.running) continue;
+    const button = document.createElement("button");
+    button.className = "btn";
+    button.type = "button";
+    button.dataset.restartApp = item.id;
+    button.textContent = "Перезапустить " + item.title;
+    button.onclick = async () => {
+      button.disabled = true;
+      try {
+        const done = await api("/v1/connect", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: item.id, confirm_restart: true }),
+        });
+        box.textContent = done.summary || "";
+        button.hidden = true;
+      } catch (error) {
+        box.textContent = error.message;
+        button.disabled = false;
+      }
+    };
+    box.insertAdjacentElement("afterend", button);
+  }
 }
 
 async function loadConnect() {
@@ -480,6 +511,7 @@ function bindConnectClicks(root) {
           body: JSON.stringify({ id: connect.dataset.connect, undo: true }),
         });
         if (box) box.textContent = result.summary || "";
+        if (box) offerRestart(box, result);
         loadConnect();
         return;
       }
