@@ -26,6 +26,8 @@ from uchenik.paths import ui_dir
 from uchenik.loopback import append_audio, mark_moment, sound_status, start_listen
 from uchenik.program import add_from_folder, catalog, finish_webinar, mark_done, remove_card
 from uchenik.settings import load_public, save_settings
+from uchenik.contexts import create_context
+from uchenik.events import handle_get as events_get
 from uchenik.kb.errors import KbError, fail_body
 from uchenik.kb.http import handle_get, handle_post
 from uchenik.learning_http import try_get as learning_get
@@ -130,7 +132,7 @@ class Handler(BaseHTTPRequestHandler):
                 return False
             return True
         human_only = (
-            path in {"/v1/settings", "/v1/connect", "/v1/backup", "/v1/notifications/test"}
+            path in {"/v1/settings", "/v1/connect", "/v1/backup", "/v1/notifications/test", "/v1/contexts"}
             or path.startswith("/v1/human-approval")
             or path.startswith("/v1/runtime")
             or path in {"/v1/webinar/plan", "/v1/ledger"}
@@ -171,6 +173,8 @@ class Handler(BaseHTTPRequestHandler):
         if not self._guard():
             return
         parsed = urlparse(self.path)
+        if events_get(self, parsed):
+            return
         if parsed.path == "/health":
             self._send(200, health(getattr(self, "uchenik_role", "")))
             return
@@ -539,6 +543,13 @@ class Handler(BaseHTTPRequestHandler):
         task = http_task("POST", parsed.path, payload)
         if task is not None:
             self._send(task[0], task[1])
+            return
+        if parsed.path == "/v1/contexts":
+            try:
+                code, body = create_context(payload, self.headers.get("Idempotency-Key") or "")
+                self._send(code, body)
+            except KbError as exc:
+                self._send(exc.status, fail_body(exc))
             return
         if parsed.path == "/v1/notifications/test":
             try:

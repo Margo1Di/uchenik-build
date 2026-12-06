@@ -171,7 +171,7 @@ def request_stop() -> dict:
     return {"schema_version": 1, "status": "stopping", "summary": "Ученик завершает работу."}
 
 
-def append_event(db: sqlite3.Connection, stream: str, kind: str, body: dict) -> int:
+def append_event(db: sqlite3.Connection, stream: str, kind: str, body: dict, commit: bool = True) -> int:
     row = db.execute(
         "SELECT COALESCE(MAX(seq), 0) + 1 FROM schema_events WHERE stream=?",
         (stream,),
@@ -181,7 +181,11 @@ def append_event(db: sqlite3.Connection, stream: str, kind: str, body: dict) -> 
         "INSERT INTO schema_events(stream, seq, kind, body, created_utc) VALUES (?,?,?,?,?)",
         (stream, seq, kind, json.dumps(body, ensure_ascii=False), _stamp()),
     )
-    db.commit()
+    if commit:
+        db.commit()
+        from uchenik.events import wake
+
+        wake()
     return seq
 
 

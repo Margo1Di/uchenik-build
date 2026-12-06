@@ -38,6 +38,7 @@
 | F2 | SYNTHETIC_PASS | `docs/contracts/states.md` |
 | T14 | SYNTHETIC_PASS | Автозапуск выключается, по умолчанию выключен |
 | A02–A04, H04, T19 | SYNTHETIC_PASS | Карточка, результат, отмена и продолжение задачи с версией. Проверка уведомления окна пишет событие, чужой канал честно недоступен. `core/tests/test_task_http.py` |
+| A05, C03 | SYNTHETIC_PASS | Поток `WS /v1/events` повторяет журнал с номера и не теряет следующее событие. Контекст создаётся один раз на ключ. `core/tests/test_events.py` |
 | G7 | SYNTHETIC_PASS | `--profile` и тот же замер в CI на Windows и Mac |
 
 # Состояние приёмки

@@ -37,7 +37,7 @@ CREATE TABLE IF NOT EXISTS turns (
 );
 """
 
-LATEST = 3
+LATEST = 4
 
 
 def _now() -> str:
@@ -83,10 +83,25 @@ def _v3(db: sqlite3.Connection) -> None:
     learning_columns(db)
 
 
+def _v4(db: sqlite3.Connection) -> None:
+    db.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS contexts (
+          id TEXT PRIMARY KEY,
+          title TEXT NOT NULL,
+          source_refs TEXT NOT NULL,
+          version INTEGER NOT NULL,
+          created_utc TEXT NOT NULL
+        );
+        """
+    )
+
+
 STEPS: list[tuple[int, str, object]] = [
     (1, "documents-and-knowledge", _v1),
     (2, "events-grants-lease", _v2),
     (3, "learning-approval-tables", _v3),
+    (4, "dialogue-contexts", _v4),
 ]
 
 
@@ -121,13 +136,19 @@ def migrate(db: sqlite3.Connection, steps: list[tuple[int, str, object]] | None 
             raise sqlite3.DatabaseError(f"пропущена версия схемы {applied + 1}")
         try:
             step(db)
+        except Exception:
+            db.rollback()
+            raise
+        try:
             db.execute(
                 "INSERT INTO schema_migrations(version, name, applied_utc) VALUES (?,?,?)",
                 (version, name, _now()),
             )
             db.commit()
-        except Exception:
+        except sqlite3.IntegrityError:
             db.rollback()
-            raise
+            applied = current_version(db)
+            if applied < version:
+                raise
         applied = version
     return applied
