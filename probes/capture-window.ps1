@@ -49,6 +49,17 @@ if (-not $install.WaitForExit(120000)) {
   exit 1
 }
 Start-Sleep -Seconds 2
+if ($oldPids.Count -gt 0) {
+  $alive = @()
+  foreach ($id in $oldPids) {
+    if (Get-Process -Id $id -ErrorAction SilentlyContinue) { $alive += $id }
+  }
+  if ($alive.Count -gt 0) {
+    Write-Output ("OLD_PROCESS " + ($alive -join ","))
+    exit 1
+  }
+  Write-Output "OLD_STOPPED"
+}
 $roots = @($env:LOCALAPPDATA, $env:ProgramFiles, ${env:ProgramFiles(x86)}) | Where-Object { $_ }
 $exe = $null
 foreach ($root in $roots) {
@@ -67,20 +78,36 @@ if (-not $exe) {
 }
 Write-Output "exe $($exe.FullName)"
 Start-Process -FilePath $exe.FullName | Out-Null
-Start-Sleep -Seconds 12
-$port = "8765"
 $portFile = Join-Path $env:TEMP "uchenik-port.txt"
 $tokenFile = Join-Path $env:TEMP "uchenik-token.txt"
-if (Test-Path $portFile) { $port = (Get-Content $portFile -Raw).Trim() }
-if (-not (Test-Path $tokenFile)) {
-  Write-Output "NO_TOKEN"
-  exit 1
+$health = $null
+$token = ""
+$lastError = "NO_TOKEN"
+$deadline = (Get-Date).AddSeconds(45)
+while ((Get-Date) -lt $deadline) {
+  $port = "8765"
+  if (Test-Path $portFile) { $port = (Get-Content $portFile -Raw).Trim() }
+  if (Test-Path $tokenFile) {
+    $token = (Get-Content $tokenFile -Raw).Trim()
+    $savedProxy = [System.Net.WebRequest]::DefaultWebProxy
+    [System.Net.WebRequest]::DefaultWebProxy = $null
+    try {
+      $health = Invoke-RestMethod -Uri "http://127.0.0.1:${port}/health" -TimeoutSec 5
+      if ($health.name -eq "uchenik" -and $health.token -eq $token) { break }
+      $lastError = "FOREIGN_CORE"
+      $health = $null
+    } catch {
+      $lastError = $_.Exception.Message
+      if ($lastError.Length -gt 160) { $lastError = $lastError.Substring(0, 160) }
+      $health = $null
+    } finally {
+      [System.Net.WebRequest]::DefaultWebProxy = $savedProxy
+    }
+  }
+  Start-Sleep -Seconds 2
 }
-$token = (Get-Content $tokenFile -Raw).Trim()
-try {
-  $health = Invoke-RestMethod -Uri "http://127.0.0.1:${port}/health" -TimeoutSec 8
-} catch {
-  Write-Output "HEALTH_DOWN"
+if (-not $health) {
+  Write-Output ("HEALTH_DOWN " + $lastError)
   exit 1
 }
 if ($health.name -ne "uchenik" -or $health.token -ne $token) {
