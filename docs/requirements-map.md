@@ -51,4 +51,4 @@
 | T14 | SYNTHETIC_PASS | `uchenik.autostart`: включение и выключение в отдельной папке, по умолчанию выключено | — |
 | G7 | SYNTHETIC_PASS | `python -m uchenik --profile` против порога 450 МиБ и 10 с. Тот же замер в CI на Windows и Mac | Занятие с ASR на ноутбуке не измерялось |
 | T03 | SYNTHETIC_PASS | Память хранилища только при `UCHENIK_VAULT=memory` и не в frozen-программе | Детектор unittest убран |
-| T13 | SYNTHETIC_PASS | Открытый ключ `core/uchenik/update_public.key`. Секрет сборки `UPDATE_SIGNING_KEY` | Приватный ключ не в репозитории |
+| T13 | SYNTHETIC_PASS | Открытый ключ `core/uchenik/update_public.key`. Секрет сборки `UPDATE_SIGNING_KEY`. Подпись считает cryptography, программа minisign в CI не ставится | Приватный ключ не в репозитории |

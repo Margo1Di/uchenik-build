@@ -4,11 +4,9 @@ from __future__ import annotations
 
 import json
 import os
-import stat
 import subprocess
 import sys
 import tempfile
-import textwrap
 import unittest
 from pathlib import Path
 
@@ -97,51 +95,29 @@ class CoreStateTests(unittest.TestCase):
         self.assertFalse(enabled())
 
     def test_checksum_signer_does_not_print_the_secret(self):
+        import base64
+        import hashlib
+
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        from cryptography.hazmat.primitives.serialization import Encoding, NoEncryption, PrivateFormat, PublicFormat
+
+        private = Ed25519PrivateKey.generate()
+        seed = private.private_bytes(Encoding.Raw, PrivateFormat.Raw, NoEncryption())
+        public = private.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+        keynum = b"state2ke"
+        secret_key = seed + public
+        checksum = hashlib.blake2b(b"Ed" + keynum + secret_key, digest_size=32).digest()
+        raw = bytearray(158)
+        raw[0:2] = b"Ed"
+        raw[4:6] = b"B2"
+        raw[54:62] = keynum
+        raw[62:126] = secret_key
+        raw[126:158] = checksum
+        secret_text = "untrusted comment: minisign encrypted secret key\n" + base64.b64encode(bytes(raw)).decode() + "\n"
         folder = Path(tempfile.mkdtemp(prefix="uchenik-sums-"))
         (folder / "Uchenik.exe").write_bytes(b"installer")
-        bindir = Path(tempfile.mkdtemp(prefix="uchenik-fake-minisign-"))
-        if sys.platform == "win32":
-            fake = bindir / "minisign.cmd"
-            fake.write_text(
-                "\r\n".join(
-                    [
-                        "@echo off",
-                        "setlocal enabledelayedexpansion",
-                        "set prev=",
-                        ":loop",
-                        "if \"%~1\"==\"\" goto write",
-                        "if \"!prev!\"==\"-x\" set out=%~1",
-                        "set prev=%~1",
-                        "shift",
-                        "goto loop",
-                        ":write",
-                        ">\"%out%\" echo signed",
-                        "",
-                    ]
-                ),
-                encoding="utf-8",
-            )
-        else:
-            fake = bindir / "minisign"
-            fake.write_text(
-                textwrap.dedent(
-                    """\
-                    #!/bin/sh
-                    out=""
-                    prev=""
-                    for arg in "$@"; do
-                      if [ "$prev" = "-x" ]; then out="$arg"; fi
-                      prev="$arg"
-                    done
-                    printf 'signed\\n' > "$out"
-                    """
-                ),
-                encoding="utf-8",
-            )
-            fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
         env = os.environ.copy()
-        env["PATH"] = str(bindir) + os.pathsep + env.get("PATH", "")
-        env["UPDATE_SIGNING_KEY"] = "super-secret-update-key-file"
+        env["UPDATE_SIGNING_KEY"] = secret_text
         done = subprocess.run(
             [sys.executable, str(ROOT / "probes" / "sign-checksums.py"), str(folder)],
             capture_output=True,
@@ -150,9 +126,11 @@ class CoreStateTests(unittest.TestCase):
             check=False,
         )
         self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertNotIn("super-secret-update-key-file", done.stdout + done.stderr)
-        self.assertTrue((folder / "SHA256SUMS").is_file())
-        self.assertTrue((folder / "SHA256SUMS.sig").is_file())
+        self.assertNotIn(secret_text, done.stdout + done.stderr)
+        self.assertNotIn(base64.b64encode(bytes(raw)).decode(), done.stdout + done.stderr)
+        sums = (folder / "SHA256SUMS").read_bytes()
+        public_text = "untrusted comment: minisign public key\n" + base64.b64encode(b"Ed" + keynum + public).decode() + "\n"
+        self.assertEqual(verify_minisign(sums, (folder / "SHA256SUMS.sig").read_text(encoding="utf-8"), public_text), "ok")
         workflow = (ROOT / ".github" / "workflows" / "core-installer.yml").read_text(encoding="utf-8")
         self.assertIn("UPDATE_SIGNING_KEY", workflow)
         self.assertNotIn("super-secret-update-key-file", workflow)

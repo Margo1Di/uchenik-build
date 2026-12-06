@@ -1,0 +1,2 @@
+core/tests/fixtures/minisign/* -text
+core/uchenik/update_public.key -text

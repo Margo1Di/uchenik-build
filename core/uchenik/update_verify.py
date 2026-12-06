@@ -75,6 +75,48 @@ def _public_key_bytes(public_text: str) -> bytes:
     return raw[10:]
 
 
+def _secret_seed(secret_text: str) -> tuple[bytes, bytes]:
+    """Секрет minisign без пароля. Содержимое ключа наружу не отдаём."""
+    import base64
+
+    lines = [
+        line.strip()
+        for line in secret_text.replace("\r\n", "\n").splitlines()
+        if line.strip() and not line.strip().startswith("untrusted comment:")
+    ]
+    if not lines:
+        raise ValueError("Секрет подписи не разобран.")
+    try:
+        raw = base64.b64decode(lines[0])
+    except Exception as exc:
+        raise ValueError("Секрет подписи не разобран.") from exc
+    if len(raw) < 158 or raw[:2] != b"Ed" or raw[2:4] != b"\x00\x00":
+        raise ValueError("Секрет подписи не разобран. Нужен ключ minisign без пароля.")
+    return raw[62:94], raw[54:62]
+
+
+def sign_minisign(message: bytes, secret_text: str, comment: str = "uchenik") -> str:
+    """Подпись в формате minisign. Считает её библиотека cryptography, не своя арифметика."""
+    import base64
+
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    seed, keynum = _secret_seed(secret_text)
+    private = Ed25519PrivateKey.from_private_bytes(seed)
+    signature = private.sign(hashlib.blake2b(message).digest())
+    comment_sig = private.sign(signature + comment.encode("utf-8"))
+    blob = base64.b64encode(b"ED" + keynum + signature).decode("ascii")
+    return "\n".join(
+        [
+            "untrusted comment: signature from minisign secret key",
+            blob,
+            "trusted comment: " + comment,
+            base64.b64encode(comment_sig).decode("ascii"),
+            "",
+        ]
+    )
+
+
 def verify_minisign(message: bytes, signature: bytes | str | None, public_text: str) -> str:
     """Проверка подписи minisign (предхеш Blake2b). Подпись создаёт программа minisign."""
     if not signature:

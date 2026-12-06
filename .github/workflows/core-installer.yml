@@ -431,36 +431,7 @@ jobs:
           UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
         run: |
           set -euo pipefail
-          if [ -n "${UPDATE_SIGNING_KEY:-}" ]; then
-            dest="$RUNNER_TEMP/minisign-bin"
-            mkdir -p "$dest"
-            case "$(uname -s)" in
-              Linux)
-                curl -fsSL -o "$RUNNER_TEMP/minisign.tgz" https://github.com/jedisct1/minisign/releases/download/0.12/minisign-0.12-linux.tar.gz
-                tar -xzf "$RUNNER_TEMP/minisign.tgz" -C "$RUNNER_TEMP"
-                if [ "$(uname -m)" = "aarch64" ]; then cp "$RUNNER_TEMP/minisign-linux/aarch64/minisign" "$dest/minisign"; else cp "$RUNNER_TEMP/minisign-linux/x86_64/minisign" "$dest/minisign"; fi
-                ;;
-              Darwin)
-                if [ "$(uname -m)" = "arm64" ] || [ "$(uname -m)" = "aarch64" ]; then
-                  curl -fsSL -o "$RUNNER_TEMP/minisign.zip" https://github.com/jedisct1/minisign/releases/download/0.12/minisign-0.12-macos.zip
-                  unzip -qo "$RUNNER_TEMP/minisign.zip" -d "$RUNNER_TEMP/minisign-mac"
-                  found=$(find "$RUNNER_TEMP/minisign-mac" -type f -name minisign ! -name '._*' | head -1)
-                  cp "$found" "$dest/minisign"
-                else
-                  HOMEBREW_NO_AUTO_UPDATE=1 brew install minisign
-                fi
-                ;;
-              *)
-                curl -fsSL -o "$RUNNER_TEMP/minisign.zip" https://github.com/jedisct1/minisign/releases/download/0.12/minisign-0.12-win64.zip
-                unzip -qo "$RUNNER_TEMP/minisign.zip" -d "$RUNNER_TEMP/minisign-win"
-                found=$(find "$RUNNER_TEMP/minisign-win" -type f -name 'minisign.exe' | head -1)
-                cp "$found" "$dest/minisign.exe"
-                ;;
-            esac
-            chmod +x "$dest/minisign" "$dest/minisign.exe" 2>/dev/null || true
-            export PATH="$dest:$PATH"
-          fi
-          python3 probes/sign-checksums.py dist-release
+          PYTHONPATH=core python3 probes/sign-checksums.py dist-release
       - name: Download the previous Windows installer
         if: matrix.os == 'windows-latest'
         shell: bash

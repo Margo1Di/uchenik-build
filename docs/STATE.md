@@ -31,7 +31,7 @@
 | ID | Статус | Доказательство |
 |---|---|---|
 | Хранилище | SYNTHETIC_PASS | Память только при `UCHENIK_VAULT=memory` и не в frozen. `test_core_state2.py` |
-| T13 | SYNTHETIC_PASS | Открытый ключ minisign в `core/uchenik/update_public.key`. Секрет сборки `UPDATE_SIGNING_KEY`. Приватный ключ не в репозитории |
+| T13 | SYNTHETIC_PASS | Открытый ключ minisign в `core/uchenik/update_public.key`. Секрет `UPDATE_SIGNING_KEY` подписывает SHA256SUMS через cryptography, без программы minisign. Приватный ключ не в репозитории |
 | Сниппет | SYNTHETIC_PASS | HTTP берёт порт из `instance.json` и говорит про заголовок `Authorization: Bearer`. Секрет в текст не входит |
 | UC13, A15 | SYNTHETIC_PASS | Повтор аренды и контрольная точка без второго эффекта, пропуск захвата |
 | UC23, A23, T10, UC25, UC28 | SYNTHETIC_PASS | Уже закрыто #8, карта `docs/requirements-map.md` |

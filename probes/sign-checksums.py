@@ -1,17 +1,19 @@
-"""Пишет SHA256SUMS и, если задан секрет, подписывает его программой minisign.
+"""Пишет SHA256SUMS и, если задан секрет, подписывает его в формате minisign.
 
-Значение UPDATE_SIGNING_KEY не печатается. Это файл секретного ключа minisign целиком.
+Подпись считает уже установленная библиотека cryptography. Программа minisign не нужна.
+Значение UPDATE_SIGNING_KEY не печатается. Это файл секретного ключа minisign целиком, без пароля.
 """
 
 from __future__ import annotations
 
 import hashlib
 import os
-import stat
-import subprocess
 import sys
-import tempfile
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "core"))
+
+from uchenik.update_verify import sign_minisign  # noqa: E402
 
 SKIP = {"SHA256SUMS", "SHA256SUMS.sig"}
 
@@ -46,25 +48,12 @@ def sign(sums: Path, signature: Path) -> int:
     if not secret.strip():
         print("UPDATE_SIGNING_KEY не задан, файл без подписи.")
         return 0
-    fd, name = tempfile.mkstemp(prefix="uchenik-sign-")
     try:
-        os.write(fd, secret.encode("utf-8"))
-        os.close(fd)
-        os.chmod(name, stat.S_IRUSR | stat.S_IWUSR)
-        done = subprocess.run(
-            ["minisign", "-S", "-s", name, "-m", str(sums), "-x", str(signature), "-t", "uchenik"],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-    finally:
-        try:
-            os.remove(name)
-        except OSError:
-            pass
-    if done.returncode != 0:
-        sys.stderr.write(_redact(done.stderr or done.stdout or "minisign не подписал файл.\n"))
-        return done.returncode
+        text = sign_minisign(sums.read_bytes(), secret)
+    except ValueError as exc:
+        sys.stderr.write(_redact(str(exc)) + "\n")
+        return 1
+    signature.write_text(text, encoding="utf-8", newline="\n")
     print("Подпись SHA256SUMS.sig готова.")
     return 0
 
