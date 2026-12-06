@@ -5,7 +5,7 @@
 | ID | Статус | Чем проверено |
 |---|---|---|
 | R15 | SYNTHETIC_PASS | `test_window_close_leaves_the_kernel_and_the_mcp_bridge`: закрытие окна никого не останавливает; «Выход» берёт только PID из `instance.json`; процесс `python -m uchenik mcp` остаётся жив после остановки ядра. В `main.rs` нет `stop_stray_cores` и нет остановки по имени `uchenik*`. |
-| UC16 | SYNTHETIC_PASS | Ядро отвечает после условия «родитель умер». MCP-процесс ходит в это ядро (`uchenik_status`), свою базу не открывает. Живой путь кабинет → Telegram → VS Code на компьютере ученика не прогонялся. |
+| UC16 | SYNTHETIC_PASS | Ядро отвечает после условия «родитель умер». Тот же номер: `test_uc16_cabinet_telegram_and_mcp_share_one_task` — кабинет, Telegram и MCP. Продолжение после отмены возвращает задачу в очередь. |
 | BUILD-01 | SYNTHETIC_PASS | Токен, Origin, Content-Type, отказ произвольного пути, миграции v1–v2, аренда задачи. Не все 86 действий переписаны под новый конверт: это чужие ручки. |
 | UC28 | SYNTHETIC_PASS | Чужой Origin, запрос без секрета, секрет программы на настройках, текст вместо JSON, папка без диалога — отказ, чужой файл не прочитан. |
 | A11 | SYNTHETIC_PASS | Заголовок `X-Uchenik-Actor` не даёт права человека. Папку регистрирует только секрет диалога. Одобрение с секретом программы — 403. |
@@ -64,7 +64,7 @@ CI и локальные автотесты — это SYNTHETIC_PASS.
 | G5 | SYNTHETIC_PASS | ChatGPT подключает Codex, не обычный чат. Cherry открывает `cherrystudio://mcp/install`. Сервер у Cherry ставится выключенным: включить ссылкой нельзя, подсказка одна — «Установить», затем переключатель |
 | CLIENT-VSC | SYNTHETIC_PASS | VS Code, Claude Code, Codex, Kimi пишут штатный файл без ручной правки. Установка в Program Files достаточна, папку настроек создавать не нужно. `test_windows_program_files_writes_the_official_config`, `check-mcp-clients.py` |
 | CLIENT-DESKTOP | SYNTHETIC_PASS | Cursor, Claude Desktop, ChatGPT/Codex, Windsurf, LM Studio, Jan, Zed, Cherry: тот же штатный файл и та же трасса. Cherry открывает протокол, переключатель остаётся человеку |
-| UC30, часть подключения | SYNTHETIC_PASS | Один `task_id` виден из каждой карточки (`same_task` в пробе). Урок целиком и живой ученик — не эта ветка |
+| UC30, часть подключения | SYNTHETIC_PASS | `test_uc30_vscode_lesson_steps_without_a_hand_edit`. Проба на Windows и Mac печатает `LESSON` 1–3. Живой ученик — не эта ветка |
 
 # Состояние зоны «кабинет и плавающее окно»
 

@@ -138,6 +138,16 @@ def main() -> int:
                 print("TASK_MISMATCH", app_id, seen)
                 return 1
             print("TRACE", app_id, system, "same_task", task_id)
+        if not _cabinet_sees(port, task_id):
+            return 1
+        command, extra = _client_command("claude-code", home, system)
+        continued = _call_tool(command, extra, home, "uchenik_telegram", {"phrase": "продолжи " + task_id})
+        if continued.get("task_id") != task_id:
+            print("TG_FAIL", continued)
+            return 1
+        print("TRACE", "telegram", system, "same_task", task_id)
+        if _lesson(home, system) != 0:
+            return 1
         if _lists(home) != 0:
             return 1
     finally:
@@ -193,6 +203,43 @@ def _client_command(app_id: str, home: Path, system: str) -> tuple[list[str], di
     if isinstance(command, dict):
         command = command.get("path") or command.get("command")
     return [str(command), *[str(item) for item in entry.get("args") or []]], dict(entry.get("env") or {})
+
+
+def _cabinet_sees(port: int, task_id: str) -> bool:
+    import urllib.request
+
+    token = (Path(tempfile.gettempdir()) / "uchenik-token.txt").read_text(encoding="utf-8").strip()
+    request = urllib.request.Request(f"http://127.0.0.1:{port}/v1/activity")
+    request.add_header("Host", "127.0.0.1")
+    request.add_header("Authorization", "Bearer " + token)
+    with urllib.request.urlopen(request, timeout=5) as response:
+        body = json.loads(response.read().decode("utf-8"))
+    found = [item.get("id") for item in body.get("tasks") or []]
+    if task_id not in found:
+        print("CABINET_FAIL", task_id)
+        return False
+    print("TRACE", "cabinet", "same_task", task_id)
+    return True
+
+
+def _lesson(home: Path, system: str) -> int:
+    command, extra = _client_command("vscode", home, system)
+    status = _call_tool(command, extra, home, "uchenik_status", {})
+    if status.get("core") != "running":
+        print("LESSON_FAIL", "status", status)
+        return 1
+    created = _call_tool(command, extra, home, "uchenik_submit_task", {"intent": "первый урок"})
+    if not created.get("task_id") or created.get("status") != "queued":
+        print("LESSON_FAIL", "task", created)
+        return 1
+    catalog = _call_tool(command, extra, home, "uchenik_course_catalog", {})
+    if "lessons" not in catalog or catalog.get("model_called"):
+        print("LESSON_FAIL", "catalog", catalog)
+        return 1
+    print("LESSON", system, "1", "status", status.get("version"))
+    print("LESSON", system, "2", "task", created["task_id"])
+    print("LESSON", system, "3", "catalog", len(catalog.get("lessons") or []))
+    return 0
 
 
 def _official_written(app_id: str, home: Path, system: str) -> bool:
@@ -273,7 +320,11 @@ def _start_core(home: Path, port: int) -> subprocess.Popen:
     env = os.environ.copy()
     env["UCHENIK_HOME"] = str(home / "data")
     env["UCHENIK_PORT"] = str(port)
-    env["PYTHONPATH"] = str(ROOT / "core")
+    parts = [str(ROOT / "core")]
+    for item in env.get("PYTHONPATH", "").split(os.pathsep):
+        if item and item not in parts:
+            parts.append(item)
+    env["PYTHONPATH"] = os.pathsep.join(parts)
     env["NO_PROXY"] = "*"
     return subprocess.Popen(
         [sys.executable, "-m", "uchenik"],

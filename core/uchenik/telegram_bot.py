@@ -709,6 +709,16 @@ def _interpret(db, text: str, *, now: datetime, allow_model: bool, complete, ori
     pieces = [file_note] if file_note else []
     if not stripped and file_note:
         return {"reason": "file", "replies": pieces, "model_called": False}
+    continued = _continue_task(stripped)
+    if continued is not None:
+        pieces.append(continued["summary"])
+        return {
+            "reason": "continue",
+            "replies": pieces,
+            "model_called": False,
+            "task_id": continued.get("task_id"),
+            "status": continued.get("status"),
+        }
     menu = _menu(db, stripped)
     if menu is not None:
         pieces.append(menu)
@@ -746,6 +756,25 @@ def _interpret(db, text: str, *, now: datetime, allow_model: bool, complete, ori
     }
 
 
+_CONTINUE = re.compile(r"^(?:продолжи|продолжить)\s+([A-Za-z0-9_-]{8,80})\s*$", re.IGNORECASE)
+
+
+def _continue_task(text: str) -> dict | None:
+    found = _CONTINUE.match(text.strip())
+    if found is None:
+        return None
+    from uchenik.mcp_tasks import resume_task, task_status
+
+    view = task_status(found.group(1))
+    if view.get("error") == "NOT_FOUND":
+        return view
+    if view.get("status") == "queued":
+        view["summary"] = "Та же задача. Она всё ещё в очереди."
+        return view
+    version = view.get("version") or 1
+    return resume_task(found.group(1), int(version))
+
+
 def _menu(db, text: str) -> str | None:
     if text == "Моё обучение":
         docs = list_documents(db, limit=8)
@@ -761,7 +790,7 @@ def _menu(db, text: str) -> str | None:
             return "Новых задач нет."
         lines = ["Последние задачи:"]
         for task in tasks:
-            lines.append(f"— {task['summary']}")
+            lines.append(f"— {task['id']}: {task['summary']}")
         return "\n".join(lines)
     if text == "Проекты развития":
         return "Проектов развития пока нет. Сам Ученик ничего не меняет на компьютере."

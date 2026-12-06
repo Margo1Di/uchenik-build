@@ -12,7 +12,7 @@
 | P-04 | SYNTHETIC_PASS | `probes/check-mcp-clients.py` на Linux, Windows и macOS: каждая карточка пишет свой штатный файл (на Windows — `%APPDATA%`, на Mac — `~/Library` и `~/.cursor`), команда из этого файла отвечает `uchenik_status`, затем один `task_id` читается из каждой карточки. `claude mcp list` и `codex mcp list` видят uchenik. Шаг CI `connect-windows` / `connect-macos` | Нет |
 | CLIENT-VSC | SYNTHETIC_PASS | Та же проба: VS Code `mcp.json`, Claude Code `~/.claude.json`, Codex `config.toml`, Kimi `mcp.json`. Кнопка есть, если программа стоит в Program Files, даже когда папки настроек ещё нет: `test_windows_program_files_writes_the_official_config` | Нет |
 | CLIENT-DESKTOP | SYNTHETIC_PASS | Та же проба и тот же тест установки: Cursor, Claude Desktop, ChatGPT/Codex, Windsurf, LM Studio, Jan, Zed, Cherry. Cherry по-прежнему открывает `cherrystudio://mcp/install`; включить сервер ссылкой нельзя | Нет |
-| UC30, часть подключения | SYNTHETIC_PASS | Проба печатает `same_task`: один `task_id` из `uchenik_submit_task` виден через `uchenik_task_status` у каждой карточки. Полный урок (кабинет, Telegram, живой ученик) этой веткой не делается | Частично: урок целиком вне зоны |
+| UC30, часть подключения | SYNTHETIC_PASS | `test_uc30_vscode_lesson_steps_without_a_hand_edit`: кнопка пишет `mcp.json` на Windows и Mac, файла заранее нет. Проба печатает `LESSON` 1–3. Живой ученик не проводился | Урок целиком вне зоны |
 
 ## Зона интерфейса
 
@@ -98,7 +98,7 @@
 | UC13 | SYNTHETIC_PASS | См. зону ядра: `recover_tasks`, повтор аренды. Эта ветка не трогала |
 | UC14 | SYNTHETIC_PASS | `test_model_errors_stay_plain_and_hide_the_key` |
 | UC15 | SYNTHETIC_PASS | MCP `uchenik_search` / `uchenik_read`: страница по cursor, raw с текстом, derived без текста, пустой профиль — отказ. `test_mcp_pages_raw_and_derived` |
-| UC16 | OPEN | Сквозной путь кабинет → Telegram → VS Code с одним task id нет |
+| UC16 | SYNTHETIC_PASS | `test_uc16_cabinet_telegram_and_mcp_share_one_task`. Проба: `cabinet`, `telegram`, Claude Code, Codex, Kimi — один `task_id` |
 | UC17 | SYNTHETIC_PASS логики; живое посещение BLOCKED | См. строку зоны |
 | UC18 | OPEN | Чистая установка — зона сборки, не эта ветка |
 | UC19 | SYNTHETIC_PASS логики; живой аккаунт BLOCKED | `test_coursebook.py`: две школы, стоп-урок, без скачивания |
@@ -112,7 +112,7 @@
 | UC27 | SYNTHETIC_PASS | См. зону интерфейса: `test_passport_ui.py` |
 | UC28 | SYNTHETIC_PASS | См. зону ядра: `test_core_security.py`. Песочница — `test_isolation.py` |
 | UC29 | OPEN | Баланс провайдера не читался: платного API нет |
-| UC30 | OPEN | Самостоятельная установка и живой урок в VS Code, кабинете и Telegram не проводились. Часть подключения — зона подключения |
+| UC30 | SYNTHETIC_PASS части подключения | `test_uc30_vscode_lesson_steps_without_a_hand_edit`. Живой урок в кабинете и Telegram не проводился |
 
 ### TG-A1–A8
 
