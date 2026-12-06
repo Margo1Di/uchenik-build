@@ -41,12 +41,6 @@ jobs:
         env:
           PYTHONPATH: core
           UCHENIK_SKIP_LIVE_BROWSER: "1"
-      - name: Practice sandbox keeps the secret and the network out
-        shell: bash
-        run: python -m unittest core.tests.test_isolation -v
-        env:
-          PYTHONPATH: core
-          PYTHONUTF8: "1"
 
   test-windows:
     if: github.repository == 'Margo1Di/uchenik-build' && startsWith(github.ref, 'refs/heads/feat/')
@@ -81,12 +75,6 @@ jobs:
         env:
           PYTHONPATH: core
           UCHENIK_SKIP_LIVE_BROWSER: "1"
-      - name: Practice sandbox keeps the secret and the network out
-        shell: bash
-        run: python -m unittest core.tests.test_isolation -v
-        env:
-          PYTHONPATH: core
-          PYTHONUTF8: "1"
       - name: Build Windows installer without a release
         shell: bash
         run: |
@@ -220,12 +208,6 @@ jobs:
         env:
           PYTHONPATH: core
           UCHENIK_SKIP_LIVE_BROWSER: "1"
-      - name: Practice sandbox keeps the secret and the network out
-        shell: bash
-        run: python -m unittest core.tests.test_isolation -v
-        env:
-          PYTHONPATH: core
-          PYTHONUTF8: "1"
       - name: Live MCP list for Claude Code and Codex
         shell: bash
         run: |

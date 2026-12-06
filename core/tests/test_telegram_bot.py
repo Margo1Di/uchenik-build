@@ -82,8 +82,8 @@ class FakeTransport:
         self.seen_token.append(token)
         return [item for item in self.updates if item["update_id"] >= offset]
 
-    def send_message(self, token, chat_id, text, keyboard=False, inline=None):
-        self.sent.append({"chat_id": chat_id, "text": text, "keyboard": keyboard, "inline": inline})
+    def send_message(self, token, chat_id, text, keyboard=False):
+        self.sent.append({"chat_id": chat_id, "text": text, "keyboard": keyboard})
 
     def get_file_bytes(self, token, file_id):
         return self.files[file_id]

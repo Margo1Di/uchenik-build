@@ -7,22 +7,29 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import re
+import shutil
+import subprocess
 import threading
 import time
+from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from uchenik.browser import (
     PORT,
     _attach,
+    _download,
     _goto,
     _page_list,
+    classify,
     open_course,
     public_url,
+    same_school,
 )
-from uchenik.coursebook import rights_for, save_lessons, stop_reason, walk
 from uchenik.paths import data_dir
+from uchenik.program import catalog
 
 # Как в старом окне: эти адреса не открываем.
 OPASNYE = re.compile(
@@ -36,6 +43,8 @@ TAINOE_STROKA = re.compile(
 )
 MIN = re.compile(r"\[(\d{1,2}):(\d{2}):(\d{2})\]")
 RAZDELY_S_MINUTOY = ("правила", "чек-лист", "шаблон", "цифры", "микро", "ошибки", "инструмент")
+_UROK = re.compile(r"(lesson|lecture|module|lektion|/step/|урок|занят|лекци|модул)", re.I)
+_MEDIA = re.compile(r"\.(mp4|m3u8)(\?|$)|kinescope\.io", re.I)
 
 _lock = threading.Lock()
 _pause = threading.Event()
@@ -45,8 +54,6 @@ _state: dict = {
     "summary": "",
     "lessons": [],
     "offers": [],
-    "schools": {},
-    "coverage": {"status": "idle", "known": 0, "unknown": 0},
 }
 
 
@@ -131,7 +138,12 @@ def view() -> dict:
     with _lock:
         if _state["status"] == "idle":
             _load()
-        return _public_state()
+        return {
+            "status": _state["status"],
+            "summary": _state["summary"],
+            "lessons": list(_state["lessons"]),
+            "offers": list(_state["offers"]),
+        }
 
 
 def open_cabinet(url: str) -> dict:
@@ -214,12 +226,37 @@ def set_pause(paused: bool) -> dict:
 
 
 def adopt(offer_id: str) -> dict:
-    """Старая кнопка «Внедрять» больше не пишет файл в папку Ученика."""
-    del offer_id
     with _lock:
-        _state["summary"] = "В папку Ученика ничего не записано. Кому добавить метод — в разделе «Развитие», и только после подтверждения."
+        offer = next((item for item in _state["offers"] if item.get("id") == offer_id), None)
+        if offer is None:
+            raise ValueError("Такого предложения нет.")
+        if offer.get("state") == "off":
+            return view_locked()
+        path = _offer_path(offer)
+        if path.exists():
+            offer["state"] = "in"
+            _save()
+            return view_locked()
+        body = (
+            f"# {offer.get('lesson') or 'Урок'}\n\n"
+            f"Минута {offer.get('minute') or '0:00'}.\n\n"
+            f"{offer.get('text') or ''}\n"
+        )
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(scrub_text(body), encoding="utf-8")
+        offer["state"] = "in"
         _save()
-        return view_locked()
+        title = str(offer.get("lesson") or "Урок")
+        text = scrub_text(body)
+    from uchenik.store import add_document, connect
+
+    db = connect()
+    try:
+        add_document(db, path.name, title[:180], text)
+        db.commit()
+    finally:
+        db.close()
+    return view()
 
 
 def drop(offer_id: str) -> dict:
@@ -233,81 +270,49 @@ def drop(offer_id: str) -> dict:
 
 
 def view_locked() -> dict:
-    return _public_state()
-
-
-def _public_state() -> dict:
     return {
         "status": _state["status"],
         "summary": _state["summary"],
         "lessons": list(_state["lessons"]),
         "offers": list(_state["offers"]),
-        "schools": list((_state.get("schools") or {}).keys()),
-        "coverage": dict(_state.get("coverage") or {}),
-        "written": False,
     }
-
-
-class _Page:
-    """Уже открытое окно школы. Видео отсюда не скачивается."""
-
-    def __init__(self, session):
-        self.session = session
-        self.gotos: list[str] = []
-
-    def goto(self, url: str) -> None:
-        while _pause.is_set():
-            time.sleep(0.2)
-        if dangerous(url):
-            raise RuntimeError("Этот адрес не открываю: там оплата, выход или удаление.")
-        self.gotos.append(url)
-        _goto(self.session, PORT, url)
-
-    def snap(self) -> dict | None:
-        return _snap(self.session)
-
-    def player(self) -> dict:
-        try:
-            value = self.session.evaluate(_PLAYER)
-        except (OSError, RuntimeError, ValueError, TimeoutError):
-            return {"present": False}
-        return value if isinstance(value, dict) else {"present": False}
 
 
 def _walk() -> None:
     session = None
     try:
         session = _attach(PORT)
-        page = _Page(session)
-        first = page.snap()
+        first = _snap(session)
         if not first or first.get("locked"):
             _remember(status="login", summary="Вход ещё на экране. Войди сам и нажми «Я вошёл».", lessons=[], offers=[])
             return
         origin = clean_url(str(first.get("url") or ""))
-        from uchenik.store import connect
-
-        db = connect()
-        try:
-            rights = rights_for(db, origin)
-            schools = _state.get("schools") or {}
-            previous = (schools.get(origin) or {}).get("lessons") or []
-            result = walk(page, rights, first.get("anchors") or [], previous=previous)
-            save_lessons(db, origin or "school", result["lessons"])
-            db.commit()
-        finally:
-            db.close()
-        schools = dict(_state.get("schools") or {})
-        schools[origin or "school"] = {"status": result["status"], "summary": result["summary"], "lessons": result["lessons"]}
-        _remember(
-            status=result["status"],
-            summary=result["summary"],
-            lessons=result["lessons"],
-            offers=[],
-            schools=schools,
-            coverage=result["coverage"],
-        )
-    except Exception as exc:
-        _remember(status="failed", summary=stop_reason(exc), lessons=[], offers=[])
+        links = _lesson_links(origin, first.get("anchors") or [])
+        if not links:
+            links = [origin]
+        lessons = []
+        for index, link in enumerate(links[:12], 1):
+            _wait_if_paused()
+            if clean_url(str((first if index == 1 else {}).get("url") or "")) == link:
+                snap = first
+            else:
+                _goto(session, PORT, link)
+                snap = _snap(session)
+            if not snap or snap.get("locked") or dangerous(str(snap.get("url") or "")):
+                continue
+            lesson = _one_lesson(session, snap, index)
+            if lesson:
+                lessons.append(lesson)
+                _remember(status="working", summary=f"Уроков в описи: {len(lessons)}.", lessons=lessons, offers=[])
+        offers = _offers(lessons)
+        summary = f"Опись готова: уроков {len(lessons)}."
+        if not any(item.get("transcript") for item in lessons):
+            summary += " Речи в видео не услышал."
+        elif not _has_key():
+            summary += " Выжимку нейросетью сделаю, когда будет твой ключ. Предложения уже можно разобрать."
+        _remember(status="ready", summary=summary, lessons=lessons, offers=offers)
+    except Exception:
+        _remember(status="failed", summary="Проход остановился. Открой кабинет ещё раз.", lessons=[], offers=[])
     finally:
         if session is not None:
             try:
@@ -320,23 +325,259 @@ def _walk() -> None:
                 pass
 
 
-_PLAYER = r"""
-(() => {
-  const node = document.querySelector("video, audio");
-  if (!node) return {present: false};
-  const ranges = [];
-  try {
-    for (let i = 0; i < node.played.length; i++) ranges.push([node.played.start(i), node.played.end(i)]);
-  } catch (error) {}
-  return {
-    present: true,
-    current: node.currentTime || 0,
-    duration: Number.isFinite(node.duration) ? node.duration : null,
-    paused: !!node.paused,
-    ranges
-  };
-})()
-"""
+def _one_lesson(session, snap: dict, index: int) -> dict | None:
+    title = scrub_text(str(snap.get("title") or f"Урок {index}"))[:180] or f"Урок {index}"
+    url = clean_url(str(snap.get("url") or ""))
+    materials = []
+    plan = classify(url or "http://127.0.0.1/", snap.get("anchors") or [])
+    for item in plan.get("materials") or []:
+        name = scrub_text(str(item.get("name") or "материал"))[:120]
+        if name:
+            materials.append(name)
+    media = _media_urls(snap)
+    transcript = ""
+    minute = "0:00"
+    frame = ""
+    for media_url in media:
+        if dangerous(media_url):
+            continue
+        heard = _hear(session, media_url, index)
+        if heard:
+            transcript = heard
+            break
+    if not transcript:
+        transcript = _hear_player(session)
+    transcript = scrub_text(transcript)[:20000]
+    if transcript:
+        minute = "0:00"
+    try:
+        shot = session.call("Page.captureScreenshot", {"format": "png"}, timeout=15)
+        data = (shot.get("result") or {}).get("data") or ""
+        if data:
+            folder = data_dir() / "kurs" / "frames"
+            folder.mkdir(parents=True, exist_ok=True)
+            path = folder / f"urok-{index}.png"
+            path.write_bytes(base64.b64decode(data))
+            frame = path.name
+    except Exception:
+        frame = ""
+    if not title and not transcript:
+        return None
+    return {
+        "id": str(index),
+        "title": title,
+        "url": url,
+        "minute": minute,
+        "materials": materials[:12],
+        "transcript": transcript,
+        "frame": frame,
+    }
+
+
+def _media_urls(snap: dict) -> list[str]:
+    found = []
+    for raw in list(snap.get("videos") or []) + list(snap.get("iframes") or []) + list(snap.get("net") or []):
+        url = clean_url(str(raw))
+        if url and _MEDIA.search(url) and url not in found:
+            found.append(url)
+    return found
+
+
+def _hear(session, media_url: str, index: int) -> str:
+    if "kinescope.io" in media_url and not media_url.lower().split("?", 1)[0].endswith((".mp4", ".m3u8")):
+        return _ytdlp(media_url, index)
+    if media_url.lower().split("?", 1)[0].endswith(".m3u8"):
+        return _ytdlp(media_url, index)
+    try:
+        got = _download(session, media_url)
+    except (OSError, RuntimeError, ValueError, TimeoutError):
+        return ""
+    if not got or not got.get("data"):
+        return ""
+    return _transcribe_bytes(got["data"], f"urok-{index}.mp4")
+
+
+def _ytdlp(url: str, index: int) -> str:
+    exe = shutil.which("yt-dlp")
+    if not exe:
+        return ""
+    folder = data_dir() / "kurs" / "media"
+    folder.mkdir(parents=True, exist_ok=True)
+    target = folder / f"urok-{index}.media"
+    try:
+        subprocess.run(
+            [exe, "-f", "ba/b", "-o", str(target) + ".%(ext)s", "--no-playlist", url],
+            timeout=120,
+            capture_output=True,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    files = sorted(folder.glob(f"urok-{index}.media.*"))
+    if not files:
+        return ""
+    try:
+        data = files[0].read_bytes()
+    except OSError:
+        return ""
+    return _transcribe_bytes(data, files[0].name)
+
+
+def _hear_player(session) -> str:
+    """Нет файла — включить плеер и снять звук так же, как на вебинаре (Windows)."""
+    try:
+        from uchenik.loopback import sound_status, start_listen, stop_listen
+    except Exception:
+        return ""
+    if sound_status().get("source") != "wasapi":
+        return ""
+    try:
+        session.evaluate("(() => { const node = document.querySelector('video,audio'); if (node) { node.muted = false; node.play(); } return 1; })()")
+        start_listen()
+        time.sleep(12)
+        stopped = stop_listen()
+    except Exception:
+        return ""
+    return stopped if isinstance(stopped, str) else ""
+
+
+def _transcribe_bytes(data: bytes, name: str) -> str:
+    try:
+        from uchenik.voice.audio import decode_audio, write_wav
+        from uchenik.voice.engine import transcribe_wav_file
+        from uchenik.voice.model import model_ready
+    except Exception:
+        return ""
+    if not model_ready():
+        return ""
+    try:
+        samples, rate = decode_audio(data, name)
+        folder = data_dir() / "kurs" / "media"
+        folder.mkdir(parents=True, exist_ok=True)
+        wav = folder / "sluh.wav"
+        write_wav(wav, samples, rate)
+        text = transcribe_wav_file(wav)
+    except Exception:
+        return ""
+    finally:
+        try:
+            wav = data_dir() / "kurs" / "media" / "sluh.wav"
+            if wav.is_file():
+                wav.unlink()
+        except OSError:
+            pass
+    cleaned = " ".join(text.split())
+    if not cleaned:
+        return ""
+    return "[00:00:00] " + cleaned
+
+
+def _offers(lessons: list[dict]) -> list[dict]:
+    cards = catalog().get("lessons") or []
+    offers = []
+    for card in cards:
+        if not isinstance(card, dict):
+            continue
+        agent_id = str(card.get("id") or "")
+        agent = str(card.get("title") or agent_id)
+        if not agent_id:
+            continue
+        for lesson in lessons:
+            quote = _quote(lesson.get("transcript") or "")
+            text = _offer_text(agent, lesson, quote)
+            offers.append(
+                {
+                    "id": f"{agent_id}-{lesson.get('id')}",
+                    "agent_id": agent_id,
+                    "agent": agent,
+                    "lesson_id": str(lesson.get("id") or ""),
+                    "lesson": lesson.get("title") or "Урок",
+                    "minute": lesson.get("minute") or "0:00",
+                    "url": lesson.get("url") or "",
+                    "text": text,
+                    "state": "",
+                }
+            )
+    return offers
+
+
+def _offer_text(agent: str, lesson: dict, quote: str) -> str:
+    base = f"В «{agent}» можно взять из урока «{lesson.get('title') or 'Урок'}»."
+    if quote:
+        base += f" На минуте {lesson.get('minute') or '0:00'} сказано: «{quote}»."
+    summary = _neural(lesson.get("transcript") or "", str(lesson.get("title") or ""))
+    if summary:
+        return summary
+    return base
+
+
+def _neural(transcript: str, title: str) -> str:
+    if not transcript or not _has_key():
+        return ""
+    try:
+        from uchenik.dialogue import openai_complete
+        from uchenik.settings import load_public, read_key
+    except Exception:
+        return ""
+    public = load_public()
+    key = read_key()
+    prompt = (
+        "Сделай короткую выжимку урока по-русски, на ты. "
+        "В каждом пункте раздела правила поставь минуту [чч:мм:сс] и дословную цитату в «ёлочках» из расшифровки. "
+        "Ничего не выдумывай.\n\n"
+        f"Урок: {title}\n{transcript[:12000]}"
+    )
+    try:
+        text = openai_complete(
+            public["base_url"],
+            key,
+            public["model"],
+            [{"role": "user", "content": prompt}],
+        )
+    except Exception:
+        return ""
+    text = scrub_text(text or "").strip()
+    if not text or proverit_vyzhimku(text, transcript):
+        return ""
+    return text[:4000]
+
+
+def _has_key() -> bool:
+    try:
+        from uchenik.settings import load_public, read_key
+    except Exception:
+        return False
+    public = load_public()
+    return bool(public.get("key_set") and public.get("base_url") and public.get("model") and read_key())
+
+
+def _quote(transcript: str) -> str:
+    words = [word for word in re.sub(r"\[[^\]]+\]", " ", transcript).split() if word]
+    if len(words) < 4:
+        return ""
+    return " ".join(words[:8])
+
+
+def _lesson_links(origin: str, anchors: list) -> list[str]:
+    plan = classify(origin or "http://127.0.0.1/", anchors)
+    found = []
+    for href in plan.get("lessons") or []:
+        clean = clean_url(href)
+        if clean and not dangerous(clean) and clean not in found:
+            found.append(clean)
+    if len(found) >= 2:
+        return found
+    for anchor in anchors or []:
+        if not isinstance(anchor, dict):
+            continue
+        href = clean_url(str(anchor.get("href") or ""))
+        text = str(anchor.get("text") or "")
+        if not href or dangerous(href) or not same_school(origin, href):
+            continue
+        if _UROK.search(href) or _UROK.search(text):
+            if href not in found:
+                found.append(href)
+    return found
 
 
 _SNAP = r"""
@@ -386,16 +627,21 @@ def _wait_port() -> bool:
     return False
 
 
-def _remember(status: str, summary: str, lessons: list, offers: list, schools: dict | None = None, coverage: dict | None = None) -> None:
+def _offer_path(offer: dict) -> Path:
+    agent = re.sub(r"[^\wЁё-]+", "-", str(offer.get("agent_id") or "agent"), flags=re.UNICODE).strip("-")[:40] or "agent"
+    lesson = re.sub(r"[^\wЁё-]+", "-", str(offer.get("lesson_id") or "urok"), flags=re.UNICODE).strip("-")[:40] or "urok"
+    root = (data_dir() / "agents" / agent).resolve()
+    base = (data_dir() / "agents").resolve()
+    root.relative_to(base)
+    return root / f"iz-kursa-{lesson}.md"
+
+
+def _remember(status: str, summary: str, lessons: list, offers: list) -> None:
     with _lock:
         _state["status"] = status
         _state["summary"] = summary
         _state["lessons"] = lessons
         _state["offers"] = offers
-        if schools is not None:
-            _state["schools"] = schools
-        if coverage is not None:
-            _state["coverage"] = coverage
         _save()
 
 
@@ -403,17 +649,7 @@ def _save() -> None:
     path = data_dir() / "kurs" / "state.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
-        json.dumps(
-            {
-                "status": _state["status"],
-                "summary": _state["summary"],
-                "lessons": _state["lessons"],
-                "offers": _state["offers"],
-                "schools": _state.get("schools") or {},
-                "coverage": _state.get("coverage") or {},
-            },
-            ensure_ascii=False,
-        ),
+        json.dumps({"status": _state["status"], "summary": _state["summary"], "lessons": _state["lessons"], "offers": _state["offers"]}, ensure_ascii=False),
         encoding="utf-8",
     )
 
@@ -432,5 +668,3 @@ def _load() -> None:
     _state["summary"] = str(found.get("summary") or "")
     _state["lessons"] = found.get("lessons") if isinstance(found.get("lessons"), list) else []
     _state["offers"] = found.get("offers") if isinstance(found.get("offers"), list) else []
-    _state["schools"] = found.get("schools") if isinstance(found.get("schools"), dict) else {}
-    _state["coverage"] = found.get("coverage") if isinstance(found.get("coverage"), dict) else {"status": _state["status"], "known": 0, "unknown": 0}

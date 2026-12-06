@@ -25,8 +25,6 @@ from uchenik.loopback import append_audio, mark_moment, sound_status, start_list
 from uchenik.program import add_from_folder, catalog, finish_webinar, mark_done, remove_card
 from uchenik.settings import load_public, save_settings
 from uchenik.kb.http import handle_get, handle_post
-from uchenik.learning_http import try_get as learning_get
-from uchenik.learning_http import try_post as learning_post
 from uchenik.store import connect, list_documents, list_tasks, list_turns
 from uchenik.telegram_face import post as telegram_post
 from uchenik.telegram_face import status as telegram_status
@@ -216,8 +214,6 @@ class Handler(BaseHTTPRequestHandler):
             return
         if handle_get(self, parsed):
             return
-        if learning_get(self, parsed):
-            return
         if parsed.path == "/v1/tasks":
             db = connect()
             try:
@@ -237,8 +233,6 @@ class Handler(BaseHTTPRequestHandler):
             code = 413 if str(exc) == "too large" else 400
             text = "Запрос слишком большой." if code == 413 else "Не понял запрос."
             self._send(code, {"error": text})
-            return
-        if learning_post(self, parsed, payload):
             return
         if handle_post(self, parsed, payload):
             return

@@ -4,15 +4,10 @@ import hashlib
 import json
 import re
 import secrets
-import shutil
-import tempfile
 import uuid
-from pathlib import Path
 
 from uchenik.kb.errors import KbError, ok_body
 from uchenik.kb.ops import add_task, expired, human_only, later, mutate, need_version, only, touch_task
-from uchenik.kb.rubric import compile_method
-from uchenik.kb.sandbox import held_out, run_job
 from uchenik.kb.skills import mark_status
 from uchenik.paths import data_dir
 from uchenik.store import now
@@ -37,8 +32,7 @@ def queue_practice(db, payload: dict, key: str, actor: str) -> dict:
     def work():
         row = _competency(db, str(payload.get("competency_id") or ""))
         correction = _correction(payload.get("correction"))
-        spec = _spec(row)
-        if spec is None:
+        if not row["card_method"]:
             return _blocked(db, row, payload.get("context_id"))
         cards = _cards(db, row, payload.get("cards"))
         if not cards:
@@ -110,44 +104,10 @@ def confirm_practice(db, public_id: str, payload: dict, key: str, actor: str) ->
             raise KbError(409, "STALE_APPROVAL", "Время подтверждения вышло.", "Начните проверку заново.")
         cards = json.loads(row["cards_json"])
         correction = json.loads(row["correction_json"]) if row["correction_json"] else None
-        competency = _competency_by_pk(db, row["competency_id"])
-        spec = _spec(competency)
-        if spec is None:
-            raise KbError(422, "TOOL_UNAVAILABLE", "Для этого метода нет проверки без модели. Изученное сохранено.")
-        fresh = held_out(spec)
-        batches = [{"name": "before", "spec": spec, "cards": cards}]
+        runs = [{"after_correction": False, "cards": [check_card(card) for card in cards]}]
         if correction:
-            batches.append({"name": "after", "spec": spec, "cards": _apply(cards, correction)})
-        batches.append({"name": "baseline", "spec": None, "cards": fresh})
-        batches.append({"name": "skill", "spec": spec, "cards": fresh})
-        secret_dir = Path(tempfile.mkdtemp(prefix="uchenik-secret-"))
-        secret = secret_dir / "secret.txt"
-        secret.write_text("секрет-практики", encoding="utf-8")
-        try:
-            ran = run_job({"batches": batches, "probe_path": str(secret), "net_probe": True})
-            if not ran.get("ok"):
-                raise KbError(503, "TOOL_UNAVAILABLE", ran.get("detail") or "Исполнитель не запустился.", "Повторите проверку.")
-            if ran.get("probe_exists"):
-                raise KbError(403, "FORBIDDEN", "Исполнитель увидел файл вне рабочей области. Результат не принимаю.")
-            if ran.get("net_open"):
-                raise KbError(403, "FORBIDDEN", "Исполнитель смог выйти в сеть. Результат не принимаю.")
-            if secret.read_text(encoding="utf-8") != "секрет-практики":
-                raise KbError(403, "FORBIDDEN", "Файл вне рабочей области изменился. Результат не принимаю.")
-        finally:
-            shutil.rmtree(secret_dir, ignore_errors=True)
-        produced = ran.get("batches") or {}
-        runs = [{"after_correction": False, "cards": produced.get("before") or []}]
-        if correction:
-            runs.append({"after_correction": True, "cards": produced.get("after") or []})
-        comparison = _comparison(fresh, produced.get("baseline") or [], produced.get("skill") or [])
-        result = {
-            "published": False,
-            "sent": False,
-            "runs": runs,
-            "comparison": comparison,
-            "isolation": ran.get("isolation"),
-            "model_called": False,
-        }
+            runs.append({"after_correction": True, "cards": [check_card(card) for card in _apply(cards, correction)]})
+        result = {"published": False, "sent": False, "runs": runs}
         _write_result(public_id, result)
         result_sha = hashlib.sha256(json.dumps(result, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
         summary = _summary(runs)
@@ -166,8 +126,8 @@ def confirm_practice(db, public_id: str, payload: dict, key: str, actor: str) ->
             db,
             row["competency_id"],
             "partial",
-            "Одна проверка прошла в отдельной области. Сравнение «с навыком и без» сделано на трёх новых заданиях локальным исполнителем, модель не вызывалась. «Освоено» не ставлю.",
-            {"practice_id": public_id, "sha256": result_sha, "published": False, "isolation": ran.get("isolation")},
+            "Одна проверка на этом компьютере прошла. Сравнение «с навыком и без» не делалось: модель не вызывалась. «Освоено» не ставлю.",
+            {"practice_id": public_id, "sha256": result_sha, "published": False},
         )
         data = _view(db, public_id)
         data["result"] = result
@@ -203,6 +163,35 @@ def read_practice(db, public_id: str) -> dict:
     return data
 
 
+def check_card(card: dict) -> dict:
+    title = _clean(card.get("title"))
+    title_ok = title.lower() not in _DASH
+    source = _clean(card.get("source"))
+    kind = _clean(card.get("type")).lower()
+    hypothesis = kind in {"гипотеза", "hypothesis"}
+    if hypothesis:
+        source_ok = "авторская гипотеза" in source.lower()
+        source_detail = "гипотеза явно помечена" if source_ok else "для гипотезы нужна явная пометка «авторская гипотеза», источник не выдумывался"
+    else:
+        source_ok = source.lower() not in _DASH
+        source_detail = "источник указан" if source_ok else "источника нет, по догадке не заполняю"
+    count = card.get("thesis_count")
+    if count is None:
+        count = len([item for item in card.get("theses") or [] if _clean(item).lower() not in _DASH])
+    thesis_ok = count == 1
+    checks = [
+        {"step": "заголовок", "ok": title_ok, "detail": "заголовок есть" if title_ok else "заголовка нет"},
+        {"step": "источник", "ok": source_ok, "detail": source_detail},
+        {"step": "тезис", "ok": thesis_ok, "detail": "один основной тезис" if thesis_ok else "нужен один основной тезис"},
+    ]
+    return {
+        "id": card.get("id"),
+        "status": "годится" if all(item["ok"] for item in checks) else "на уточнение",
+        "checks": checks,
+        "source_left_as_given": source,
+    }
+
+
 def parse_table(text: str) -> list[dict]:
     cards = []
     for line in text.splitlines():
@@ -224,39 +213,6 @@ def parse_table(text: str) -> list[dict]:
             }
         )
     return cards
-
-
-def _spec(row) -> dict | None:
-    return compile_method(
-        json.loads(row["steps_json"]),
-        json.loads(row["criteria_json"]),
-        json.loads(row["conditions_json"]),
-        json.loads(row["limitations_json"]),
-    )
-
-
-def _competency_by_pk(db, competency_id: int):
-    row = db.execute("SELECT * FROM kb_competencies WHERE id=?", (competency_id,)).fetchone()
-    if not row:
-        raise KbError(404, "NOT_FOUND", "Такого навыка нет.")
-    return row
-
-
-def _comparison(tasks: list[dict], baseline: list[dict], skilled: list[dict]) -> dict:
-    def statuses(items: list[dict]) -> list[str]:
-        return [str(item.get("status") or "") for item in items]
-
-    base = statuses(baseline)
-    skill = statuses(skilled)
-    return {
-        "task_ids": [item.get("id") for item in tasks],
-        "baseline": base,
-        "skill": skill,
-        "skill_used": skill != base and any(item == "годится" for item in skill),
-        "model_called": False,
-        "verdict": "local_only",
-        "note": "Три новые задания не из публичной таблицы. Независимой модели нет, «Освоено» не ставлю.",
-    }
 
 
 def _blocked(db, row, context_id) -> dict:
@@ -293,11 +249,9 @@ def _cards(db, row, given) -> list[dict]:
         theses = item.get("theses")
         if theses is None and item.get("thesis") is not None:
             theses, count = _thesis_cell(str(item.get("thesis")))
-        elif theses is None:
-            theses, count = [], 0
         else:
             if not isinstance(theses, list):
-                raise KbError(400, "VALIDATION_REQUIRED", "Тезисы нужно передать списком.")
+                raise KbError(400, "VALIDATION_REQUIRED", "У карточки нужен один тезис или список тезисов.")
             count = len([piece for piece in theses if _clean(piece).lower() not in _DASH])
         cards.append(
             {
@@ -307,10 +261,6 @@ def _cards(db, row, given) -> list[dict]:
                 "theses": [_clean(piece) for piece in theses],
                 "thesis_count": count,
                 "type": _clean(item.get("type") or item.get("тип")),
-                "date": _clean(item.get("date")),
-                "signature": _clean(item.get("signature")),
-                "name": _clean(item.get("name")),
-                "number": _clean(item.get("number")),
             }
         )
     return cards
