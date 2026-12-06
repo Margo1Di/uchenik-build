@@ -283,42 +283,45 @@ function Get-WindowTitles {
 }
 $before = Get-WindowTitles
 $start = @{ start = $true } | ConvertTo-Json -Compress
-function Send-Local([string]$Path, [string]$Body) {
-  $uri = "http://127.0.0.1:${port}$Path"
-  [System.Net.ServicePointManager]::Expect100Continue = $false
+function Send-Local([string]$Path, [string]$Body, [string]$Need) {
   $last = "no reply"
-  $bytes = [System.Text.Encoding]::UTF8.GetBytes($Body)
+  $payload = [System.Text.Encoding]::UTF8.GetBytes($Body)
   foreach ($attempt in 1, 2, 3) {
+    $client = $null
     try {
-      $req = [System.Net.HttpWebRequest]::Create($uri)
-      $req.Method = "POST"
-      $req.ContentType = "application/json; charset=utf-8"
-      $req.KeepAlive = $false
-      $req.Timeout = 30000
-      $req.ReadWriteTimeout = 30000
-      $req.Headers.Add("Authorization", "Bearer $token")
-      $req.ContentLength = $bytes.Length
-      $out = $req.GetRequestStream()
-      $out.Write($bytes, 0, $bytes.Length)
-      $out.Close()
-      $resp = $req.GetResponse()
-      $resp.Close()
-      return
+      $client = New-Object System.Net.Sockets.TcpClient
+      $client.ReceiveTimeout = 15000
+      $client.SendTimeout = 15000
+      $client.Connect("127.0.0.1", [int]$port)
+      $stream = $client.GetStream()
+      $head = "POST $Path HTTP/1.1`r`nHost: 127.0.0.1:${port}`r`nAuthorization: Bearer $token`r`nContent-Type: application/json`r`nContent-Length: $($payload.Length)`r`nConnection: close`r`n`r`n"
+      $hb = [System.Text.Encoding]::ASCII.GetBytes($head)
+      $stream.Write($hb, 0, $hb.Length)
+      $stream.Write($payload, 0, $payload.Length)
+      $stream.Flush()
+      $ms = New-Object System.IO.MemoryStream
+      $buf = New-Object byte[] 2048
+      while ($true) {
+        $n = 0
+        try { $n = $stream.Read($buf, 0, $buf.Length) } catch { if ($ms.Length -gt 0) { break } else { throw } }
+        if ($n -le 0) { break }
+        $ms.Write($buf, 0, $n)
+      }
+      $text = [System.Text.Encoding]::UTF8.GetString($ms.ToArray())
+      if ($text -notmatch "HTTP/1\.[01] 200") {
+        $last = "not 200"
+      } elseif ($Need -and ($text -notmatch [regex]::Escape($Need))) {
+        $last = "body"
+      } else {
+        return
+      }
     } catch {
       $last = $_.Exception.Message
       if ($last.Length -gt 160) { $last = $last.Substring(0, 160) }
-      Start-Sleep -Seconds 2
+    } finally {
+      if ($client) { $client.Close() }
     }
-  }
-  $alive = Get-UchenikRuntime
-  if ($alive) {
-    try {
-      $probe = Invoke-RestMethod -Uri "http://127.0.0.1:$($alive.port)/health" -Headers @{ Authorization = "Bearer $($alive.token)" } -TimeoutSec 5
-      if ($probe.name -eq "uchenik") {
-        Write-Output ("API_WARN " + $Path)
-        return
-      }
-    } catch { }
+    Start-Sleep -Seconds 1
   }
   Write-Output ("API_DOWN " + $Path + " " + $last)
   exit 1
@@ -329,8 +332,8 @@ Start-Sleep -Seconds 60
 $after = Get-WindowTitles
 $stop = @{ stop = $true } | ConvertTo-Json -Compress
 $finish = @{ text = " " } | ConvertTo-Json -Compress
-Send-Local "/v1/webinar" $finish
-Send-Local "/v1/capture" $stop
+Send-Local "/v1/webinar" $finish ""
+Send-Local "/v1/capture" $stop "остановлена"
 $bad = "powershell","cmd","python","ffmpeg","conhost","WindowsTerminal"
 $fresh = @()
 foreach ($row in $after) {
@@ -344,6 +347,14 @@ if ($fresh.Count -gt 0) {
   Write-Output ("CONSOLE_WINDOW " + ($fresh -join ", "))
   exit 1
 }
+New-Item -ItemType Directory -Force -Path artifacts | Out-Null
+$env:UCHENIK_ACCEPT_PORT = "$port"
+$env:UCHENIK_ACCEPT_TOKEN = $token
+$env:UCHENIK_ACCEPT_VERSION = $expected
+if ($upgradeMarker) { $env:UCHENIK_ACCEPT_MARKER = $upgradeMarker }
+python probes/accept-installed.py --out artifacts/acceptance.md
+Remove-Item Env:\UCHENIK_ACCEPT_TOKEN -ErrorAction SilentlyContinue
+if ($LASTEXITCODE -ne 0) { Write-Output "ACCEPTANCE_FAILED"; exit 1 }
 $core = Get-ChildItem -Path $exe.DirectoryName -Filter "*uchenik-core*.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
 if (-not $core) {
   Write-Output "NO_INSTALLED_CORE"

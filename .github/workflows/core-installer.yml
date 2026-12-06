@@ -92,6 +92,7 @@ jobs:
           PYTHONPATH: core
           PYTHONUTF8: "1"
 
+  # Копия тестов только для feat/*: на main те же тесты уже выполняет package-windows.
   test-windows:
     if: github.repository == 'Margo1Di/uchenik-build' && startsWith(github.ref, 'refs/heads/feat/')
     name: test-windows
@@ -512,6 +513,7 @@ jobs:
             app-home-dark.png
             app-home-1024.png
             app-shtirlits.png
+            artifacts/acceptance.md
             app-opis.png
             app-predlozheniya.png
             window-list.txt
