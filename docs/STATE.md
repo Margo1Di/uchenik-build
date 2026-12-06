@@ -20,6 +20,10 @@
 | Окно без консоли | SYNTHETIC_PASS | `windows_subsystem = "windows"` и `probes/check-subsystem.py` в CI, как и раньше | Повтор на её ноутбуке |
 | Снимки экранов | SYNTHETIC_PASS | CI `capture-window.ps1` / `.sh` снимает прежние экраны и добавлены мастер, тёмная главная, 1024×640 и плавающее окно на Mac | Это снимки CI, не приёмка |
 
+## Версия в окне
+
+Номер в подвале берётся из `GET /health` (`core/uchenik/__init__.py`). В HTML номера нет. Номер сборки по-прежнему `0.1.9` и в `src-tauri/tauri.conf.json`: его поднимает интегратор на `public-export`, эта ветка номер не меняла.
+
 ## Поверх окон
 
 Флаг «поверх всех окон» выключен, пока нет живой проверки на Windows и Mac. Включается только переменной `UCHENIK_FLOAT_ONTOP_PROVEN=win+mac`. Тест `float_is_not_on_top_without_native_proof` в `src-tauri/src/main.rs`. В этой среде `cargo test` не запускался: нет кэша crates.

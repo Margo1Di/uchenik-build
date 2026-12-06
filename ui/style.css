@@ -5,26 +5,40 @@
 .connected-mark{color:#1b7a34;font-size:22px;font-weight:750;margin:4px 0}
 body.dark .connected-mark{color:#9ad7a8}
 html,body{overflow-x:clip;max-width:100%}.btn.back{position:sticky;top:0;z-index:8;background:var(--bg)}nav{overflow-x:hidden;flex-wrap:wrap;white-space:normal}.lesson-body,.lesson-body *{max-width:100%;overflow-wrap:anywhere}.lesson-body{font:inherit;white-space:normal}.lesson-body pre,.lesson-body code{white-space:pre-wrap;font:inherit}
-body{padding-bottom:76px}
+body{padding-bottom:64px}
 #wizard-bar{position:fixed;left:0;right:0;bottom:0;z-index:20;display:flex;gap:12px;align-items:center;background:var(--bg);border-top:1px solid var(--border);padding:12px 24px}
 #wizard-bar .btn{min-width:140px}
 .composer{position:sticky;bottom:8px;z-index:6}
 #screen-error{max-width:1080px;margin:12px auto 0}
-#home-composer{flex-wrap:wrap}
-#home-composer .field{min-width:0;flex:1 1 160px}
+#home-composer{flex-wrap:nowrap}
+#home-composer .field{min-width:0;flex:1 1 auto}
 @media (max-width:900px),(max-height:720px){
   .head{height:52px}
   nav a{padding:6px 0 8px}
-  h1{font-size:28px;margin:0 0 4px}
-  .hero{margin:8px 0;padding:14px 16px}
+  .eyebrow{display:none}
+  h1{font-size:26px;margin:0 0 2px}
+  .hero{margin:8px 0;padding:12px 16px}
+  .hero h2{font-size:22px}
   .hero p{margin:4px 0 8px}
   .hero svg{display:none}
   .card,.panel,.item{padding:12px}
   .card .section,.section{margin-top:8px}
-  main{padding-top:8px}
-  #home-composer{position:static;margin:8px 0}
+  main{padding-top:8px;padding-bottom:4px}
+  footer{padding-bottom:4px}
+  #home-composer{position:static;margin:8px 0 0;padding:8px 12px}
   #wizard-bar{padding:8px 12px}
   #wizard-bar .btn{min-width:0}
+}
+@media (max-height:560px){
+  .head{height:44px}
+  h1{font-size:22px}
+  .hero{padding:6px 12px;margin:4px 0}
+  .hero h2{font-size:18px}
+  .hero p{display:none}
+  .card{padding:8px 10px}
+  .icon{width:28px;height:28px;font-size:16px}
+  .card h3{margin:4px 0}
+  .card .section{margin-top:4px}
 }
 @media (max-height:460px){
   .eyebrow{display:none}

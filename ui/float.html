@@ -40,10 +40,23 @@
     #say .field { border: 0; padding: 8px 0; background: transparent; }
     #mic, #send { min-height: 36px; }
     #send { width: 36px; min-width: 36px; padding: 0; border-radius: 999px; }
-    #actions .btn, #session .btn { font-size: 13px; padding: 8px 10px; }
-    #stop { min-width: 72px; }
-    #status { min-height: 1.2em; margin: 6px 0 0; font-size: 13px; }
-    body.compact #rest { display: none; }
+    #actions, #session {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin: 8px 0 0;
+    }
+    #actions .btn, #session .btn {
+      width: 100%;
+      min-width: 0;
+      margin: 0;
+      font-size: 13px;
+      padding: 8px 6px;
+      white-space: nowrap;
+    }
+    #status { margin: 6px 0 0; font-size: 13px; }
+    #status:empty { display: none; }
+    body.compact #feed, body.compact #say, body.compact #actions, body.compact #status { display: none; }
     body.compact #panel { padding-bottom: 8px; }
   </style>
 </head>
@@ -76,16 +89,14 @@
         </button>
         <button class="btn primary" type="submit" id="send" aria-label="Отправить">↑</button>
       </form>
-      <div class="row" id="actions">
+      <div id="actions">
         <button class="btn" type="button" id="save">Сохранить мысль</button>
         <button class="btn" type="button" id="quiet">Тихий режим</button>
       </div>
-      <div class="row section" id="session">
+      <div id="session">
         <button class="btn" type="button" id="pause">Пауза</button>
+        <button class="btn" type="button" id="stop" aria-label="Завершить">Стоп</button>
       </div>
-    </div>
-    <div class="row">
-      <button class="btn" type="button" id="stop" aria-label="Завершить">Стоп</button>
       <p id="status" class="muted" role="status"></p>
     </div>
   </div>
@@ -219,11 +230,17 @@
       const node = document.createElement("pre");
       node.id = "layout-probe";
       node.hidden = true;
+      const save = document.getElementById("save").getBoundingClientRect();
+      const quiet = document.getElementById("quiet").getBoundingClientRect();
+      const pause = document.getElementById("pause").getBoundingClientRect();
       node.textContent = JSON.stringify({
         overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
         width: Math.round(panel.getBoundingClientRect().width),
         stopVisible: stop.height > 0 && stop.bottom <= window.innerHeight + 1,
         title: document.title,
+        sameRow: Math.abs(save.top - quiet.top) < 2 && Math.abs(pause.top - stop.top) < 2,
+        pauseBelow: pause.top >= save.bottom - 2,
+        equal: Math.abs(save.width - quiet.width) < 3 && Math.abs(pause.width - stop.width) < 3,
       });
       document.body.appendChild(node);
     }

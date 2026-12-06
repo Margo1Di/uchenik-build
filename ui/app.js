@@ -741,7 +741,7 @@ function articleDetail(item) {
     item.levels.proposal ? `Проект: ${item.levels.proposal.title}` : "Проекта по этой записи нет",
   ];
   const revision = item.revision_body
-    ? `<div class="note section"><small>Ваше уточнение, версия ${item.revision_version}</small><p class="plain">${escapeHtml(item.revision_body)}</p></div>`
+    ? `<div class="note section"><small>Твоё уточнение, версия ${item.revision_version}</small><p class="plain">${escapeHtml(item.revision_body)}</p></div>`
     : "";
   return `
     <button class="btn" type="button" id="knowledge-back">Назад</button>
@@ -1130,12 +1130,12 @@ function proposalDetail(item) {
         <pre class="plain">${escapeHtml(item.diff)}</pre>
         ${actions}
         <div id="discuss-box" hidden>
-          <textarea class="field full" id="discuss-text" rows="3" placeholder="Ваша реплика"></textarea>
+          <textarea class="field full" id="discuss-text" rows="3" placeholder="Твоя реплика"></textarea>
           <div class="row">
             <button class="btn" type="button" id="discuss-send">Сохранить реплику</button>
             <button class="btn" type="button" id="discuss-model">Спросить модель</button>
           </div>
-          <small>Модель вызывается только по второй кнопке и только если в настройках есть ваш ключ. Проект от этого не применяется.</small>
+          <small>Модель вызывается только по второй кнопке и только если в настройках есть твой ключ. Проект от этого не применяется.</small>
         </div>
         <div class="section"><h3>Обсуждение</h3>${messages}</div>
       </div>
@@ -1815,7 +1815,7 @@ async function loadNotes() {
   statusBox.textContent = articles.length ? "" : "Заметок ещё нет. Напиши мысль и нажми «Сохранить заметку».";
   list.innerHTML = articles.map((item) => `
     <article class="item">
-      <div class="grow"><h3>${escapeHtml(item.title)}</h3><small>${escapeHtml(item.source_label || "Ваша заметка")} · редакция ${escapeHtml(item.version)}</small><p>${escapeHtml(item.lead || "")}</p></div>
+      <div class="grow"><h3>${escapeHtml(item.title)}</h3><small>${escapeHtml(item.source_label || "Твоя заметка")} · редакция ${escapeHtml(item.version)}</small><p>${escapeHtml(item.lead || "")}</p></div>
       <button class="btn" type="button" data-note="${escapeHtml(item.id)}">Открыть</button>
     </article>`).join("");
   list.querySelectorAll("[data-note]").forEach((button) => {
@@ -1881,7 +1881,7 @@ async function openNoteCard(id) {
   document.getElementById("note-detail").hidden = false;
   document.getElementById("note-detail-title").textContent = item.title || "Заметка";
   const links = (item.links || []).map((link) => link.title).filter(Boolean);
-  document.getElementById("note-detail-source").textContent = (item.source_label || "Ваша заметка") + (links.length ? ". Привязано: " + links.join(", ") : ".");
+  document.getElementById("note-detail-source").textContent = (item.source_label || "Твоя заметка") + (links.length ? ". Привязано: " + links.join(", ") : ".");
   document.getElementById("note-edit").value = item.body || "";
   document.getElementById("note-detail-status").textContent = "";
   await fillNoteBind(item.id);
@@ -2318,13 +2318,48 @@ paintHome();
 const wizardAsked = params.get("wizard");
 if (wizardAsked && /^[1-6]$/.test(wizardAsked)) wizardStep(Number(wizardAsked));
 loadContinue().catch((error) => status(error.message));
-if (params.get("probe") === "layout") {
+
+function viewBottom() {
+  const bar = document.getElementById("wizard-bar");
+  return bar ? bar.getBoundingClientRect().top : window.innerHeight;
+}
+
+function cutByBar(id) {
+  const node = document.getElementById(id);
+  if (!node || node.closest("[hidden]")) return false;
+  const box = node.getBoundingClientRect();
+  const limit = viewBottom();
+  return box.height > 0 && box.top < limit && box.bottom > limit + 1;
+}
+
+function boxInside(id) {
+  const node = document.getElementById(id);
+  if (!node || node.closest("[hidden]")) return false;
+  const box = node.getBoundingClientRect();
+  return box.height > 0 && box.top >= 0 && box.bottom <= viewBottom() - 2;
+}
+
+async function paintVersion() {
+  const node = document.getElementById("app-version");
+  if (!node) return;
+  try {
+    const health = await api("/health");
+    node.textContent = health.version || "";
+  } catch (error) {
+    node.textContent = "";
+  }
+}
+
+paintVersion().then(() => {
+  if (params.get("probe") !== "layout") return;
   const bar = document.getElementById("wizard-bar");
   const barBox = bar ? bar.getBoundingClientRect() : null;
   const composer = document.getElementById("home-composer");
   const composerBox = composer && !composer.closest("[hidden]") ? composer.getBoundingClientRect() : null;
+  const limit = viewBottom();
   const node = document.createElement("pre");
   node.id = "layout-probe";
+  node.hidden = true;
   node.textContent = JSON.stringify({
     overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
     scrollWidth: document.documentElement.scrollWidth,
@@ -2332,7 +2367,8 @@ if (params.get("probe") === "layout") {
     innerWidth: window.innerWidth,
     innerHeight: window.innerHeight,
     barVisible: Boolean(barBox && barBox.height > 0 && barBox.top < window.innerHeight && barBox.bottom <= window.innerHeight + 1),
-    composerVisible: Boolean(composerBox && composerBox.height > 0 && composerBox.top >= 0 && composerBox.bottom <= window.innerHeight + 1),
+    composerVisible: Boolean(composerBox && composerBox.height >= 36 && composerBox.top >= 0 && composerBox.bottom <= limit - 2),
+    composerCut: Boolean(composerBox && composerBox.top < limit && composerBox.bottom > limit + 1),
     hero: Boolean(document.querySelector("#home-after h1") && document.querySelector("#home-after h1").textContent.indexOf("Чему сегодня учимся") >= 0),
     where: (document.getElementById("where") || {}).textContent || "",
     wizard: wizardOpen(),
@@ -2341,15 +2377,15 @@ if (params.get("probe") === "layout") {
     startVisible: boxInside("start-together"),
     chooseVisible: boxInside("pick-files"),
     assignVisible: boxInside("import-folder"),
-    talkVisible: boxInside("talk-now"),
+    chooseCut: cutByBar("pick-files"),
+    assignCut: cutByBar("import-folder"),
+    talkVisible: Boolean((() => {
+      const button = document.getElementById("talk-now");
+      if (!button) return false;
+      const box = button.getBoundingClientRect();
+      return box.height > 0 && box.top >= 0 && box.bottom <= window.innerHeight + 1;
+    })()),
+    version: (document.getElementById("app-version") || {}).textContent || "",
   });
-  node.hidden = true;
   document.body.appendChild(node);
-}
-
-function boxInside(id) {
-  const node = document.getElementById(id);
-  if (!node || node.closest("[hidden]")) return false;
-  const box = node.getBoundingClientRect();
-  return box.height > 0 && box.top >= 0 && box.bottom <= window.innerHeight - 8;
-}
+});

@@ -259,7 +259,7 @@ def search_view(db, query: str, kind: str = "", origin: str = "", limit: int = 2
 
 def _index_document(db, row) -> list[dict]:
     origin = "note" if str(row["source"]).startswith("заметка") else "material"
-    source_label = "Ваша заметка" if origin == "note" else _source_label(row["title"], row["body"])
+    source_label = "Твоя заметка" if origin == "note" else _source_label(row["title"], row["body"])
     blocks = _blocks(row["body"] or "")
     created = []
     for block in blocks:
