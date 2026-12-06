@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 import mimetypes
-import os
 import socket
 import socketserver
 import threading
@@ -18,7 +17,7 @@ from uchenik.connect import connect_app, connect_vscode_bundle, list_apps, open_
 from uchenik.mcp_http import handle as mcp_http
 from uchenik.dialogue import MODEL_CALLS
 from uchenik.kurs import adopt, drop, entered, open_cabinet, set_pause, view as kurs_view
-from uchenik.learn import import_course, import_directory, import_files
+from uchenik.learn import import_course, import_files
 from uchenik.paths import ui_dir
 from uchenik.loopback import append_audio, mark_moment, sound_status, start_listen
 from uchenik.program import add_from_folder, catalog, finish_webinar, mark_done, remove_card
@@ -85,9 +84,15 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def _limit(self) -> int:
+        path = urlparse(self.path).path
+        if path in {"/v1/imports", "/v1/voice/utterance", "/v1/webinar"}:
+            return 8_000_000
+        return 1_048_576
+
     def _read_json(self) -> dict:
         length = int(self.headers.get("Content-Length") or "0")
-        if length > 8_000_000:
+        if length < 0 or length > self._limit():
             raise ValueError("too large")
         raw = self.rfile.read(length) if length else b"{}"
         found = json.loads(raw.decode("utf-8"))
@@ -95,19 +100,64 @@ class Handler(BaseHTTPRequestHandler):
             raise ValueError("object required")
         return found
 
+    def _origin_ok(self) -> bool:
+        site = (self.headers.get("Sec-Fetch-Site") or "").lower()
+        if site in {"cross-site", "same-site"}:
+            return False
+        origin = (self.headers.get("Origin") or "").rstrip("/")
+        if not origin:
+            return True
+        port = self.server.server_address[1]
+        return origin in {f"http://127.0.0.1:{port}", f"http://localhost:{port}"}
+
+    def _allowed(self, path: str, role: str) -> bool:
+        if path == "/health":
+            return True
+        if self.command == "GET" and not path.startswith("/v1") and path != "/mcp":
+            return True
+        if path == "/v1/grants":
+            if role != "picker":
+                self._send(403 if role else 401, {"error": "Папку выбирает только окно Ученика."})
+                return False
+            return True
+        human_only = path in {"/v1/settings", "/v1/connect", "/v1/backup"} or path.startswith("/v1/human-approval") or path.startswith("/v1/runtime")
+        if human_only:
+            if role != "human":
+                self._send(403 if role else 401, {"error": "Это действие доступно только из окна Ученика."})
+                return False
+            return True
+        if path.startswith("/v1") or path == "/mcp":
+            if role not in {"human", "machine"}:
+                self._send(401, {"error": "Нужен вход из окна Ученика."})
+                return False
+        return True
+
     def _guard(self) -> bool:
         host = (self.headers.get("Host") or "").split(":")[0]
         if host not in {"127.0.0.1", "localhost"}:
             self._send(403, {"error": "Открой Ученика на этом компьютере."})
             return False
-        return True
+        path = urlparse(self.path).path
+        if self.command in {"POST", "PUT", "PATCH"}:
+            ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+            if ctype != "application/json":
+                self._send(415, {"error": "Нужен запрос в формате JSON."})
+                return False
+        if not self._origin_ok():
+            self._send(403, {"error": "Запрос с другого сайта не принимается."})
+            return False
+        from uchenik.auth import role_for, token_from_header
+
+        role = role_for(token_from_header(self.headers))
+        self.uchenik_role = role
+        return self._allowed(path, role)
 
     def do_GET(self) -> None:  # noqa: N802
         if not self._guard():
             return
         parsed = urlparse(self.path)
         if parsed.path == "/health":
-            self._send(200, health())
+            self._send(200, health(getattr(self, "uchenik_role", "")))
             return
         if parsed.path == "/v1/settings":
             self._send(200, load_public())
@@ -174,8 +224,10 @@ class Handler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         try:
             payload = self._read_json()
-        except (ValueError, UnicodeError, json.JSONDecodeError):
-            self._send(400, {"error": "Не понял запрос."})
+        except (ValueError, UnicodeError, json.JSONDecodeError) as exc:
+            code = 413 if str(exc) == "too large" else 400
+            text = "Запрос слишком большой." if code == 413 else "Не понял запрос."
+            self._send(code, {"error": text})
             return
         if handle_post(self, parsed, payload):
             return
@@ -198,15 +250,44 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self._send(200, saved)
             return
-        if parsed.path == "/v1/imports":
+        if parsed.path == "/v1/grants":
+            from uchenik.grants import grant_path
+
+            self._send(200, grant_path(str(payload.get("path") or "")))
+            return
+        if parsed.path == "/v1/runtime/stop":
+            if payload.get("confirmation") is not True:
+                self._send(400, {"error": "Выход нужно подтвердить."})
+                return
+            from uchenik.capture import stop_recording
+            from uchenik.lifecycle import append_event, request_stop
+
+            try:
+                stop_recording()
+            except Exception:
+                pass
             db = connect()
             try:
-                if isinstance(payload.get("files"), list):
+                append_event(db, "runtime", "runtime.stopping", {})
+                result = request_stop()
+            finally:
+                db.close()
+            self._send(200, result)
+            return
+        if parsed.path == "/v1/imports":
+            if any(key in payload for key in ("directory", "path", "folder")):
+                self._send(400, {"error": "Папку выбирают в окне Ученика. Произвольный путь не принимается."})
+                return
+            db = connect()
+            try:
+                if isinstance(payload.get("grant"), str):
+                    from uchenik.grants import import_grant
+
+                    result = import_grant(db, payload["grant"])
+                elif isinstance(payload.get("files"), list):
                     result = import_files(db, payload["files"])
-                elif isinstance(payload.get("directory"), str):
-                    result = import_directory(db, payload["directory"])
                 else:
-                    self._send(400, {"error": "Нужна папка или файлы."})
+                    self._send(400, {"error": "Нужны файлы или папка, выбранная в окне."})
                     return
             finally:
                 db.close()
@@ -466,43 +547,60 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, body=target.read_bytes(), content_type=mime)
 
 
-def health() -> dict:
-    return {
+def health(role: str = "") -> dict:
+    from uchenik.lifecycle import instance_id
+    from uchenik.migrate import current_version
+
+    db_state = "ok"
+    schema = 0
+    try:
+        db = connect()
+        try:
+            db.execute("select 1").fetchone()
+            schema = current_version(db)
+        finally:
+            db.close()
+    except Exception:
+        db_state = "blocked"
+    payload = {
         "schema_version": 1,
-        "status": "ok",
+        "status": "ok" if db_state == "ok" else "blocked",
         "name": "uchenik",
         "core": "running",
         "version": __version__,
-        "token": os.environ.get("UCHENIK_TOKEN", ""),
+        "instance_id": instance_id(),
+        "db": db_state,
+        "schema": schema,
         "model_calls": MODEL_CALLS["count"],
         "uptime_s": round(time.perf_counter() - STARTED, 3),
     }
-
-
-def _watch_parent() -> None:
-    raw = os.environ.get("UCHENIK_PARENT_PID", "").strip()
-    if not raw.isdigit():
-        return
-    pid = int(raw)
-
-    def loop() -> None:
-        while True:
-            time.sleep(2)
-            try:
-                os.kill(pid, 0)
-            except OSError:
-                os._exit(0)
-
-    threading.Thread(target=loop, name="uchenik-parent", daemon=True).start()
+    if role in {"human", "machine", "picker"}:
+        payload["role"] = role
+    return payload
 
 
 def serve(port: int | None = None) -> None:
+    import os
+
+    from uchenik.auth import ensure_tokens
+    from uchenik.lifecycle import acquire_instance, bind_server, publish_instance, release_instance
+
     chosen = PORT if port is None else port
     if port is None:
         raw = os.environ.get("UCHENIK_PORT", "").strip()
         if raw.isdigit():
             chosen = int(raw)
-    _watch_parent()
+    if acquire_instance() == "already":
+        print("ALREADY", flush=True)
+        return
+    ensure_tokens()
     server = LoopbackServer((HOST, chosen), Handler)
-    print(f"PORT={chosen}", flush=True)
-    server.serve_forever()
+    actual = server.server_address[1]
+    publish_instance(actual)
+    bind_server(server)
+    print(f"PORT={actual}", flush=True)
+    try:
+        server.serve_forever()
+    finally:
+        server.server_close()
+        release_instance()

@@ -550,11 +550,17 @@ class VoiceTests(unittest.TestCase):
     def request(self, server, method: str, path: str, payload: dict | None = None):
         port = server.server_address[1]
         data = None if payload is None else json.dumps(payload).encode("utf-8")
+        from uchenik.auth import token_for
+
         req = urllib.request.Request(
             f"http://127.0.0.1:{port}{path}",
             data=data,
             method=method,
-            headers={"Host": "127.0.0.1", "Content-Type": "application/json"},
+            headers={
+                "Host": "127.0.0.1",
+                "Content-Type": "application/json",
+                "Authorization": "Bearer " + token_for("human"),
+            },
         )
         try:
             with urllib.request.urlopen(req, timeout=5) as response:

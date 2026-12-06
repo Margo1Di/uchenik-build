@@ -1,0 +1,4 @@
+[[permission]]
+identifier = "allow-session"
+description = "Секрет окна и папка, выбранная системным диалогом"
+commands.allow = ["session_token", "pick_import"]

@@ -1,180 +1,152 @@
+"""MCP-процесс клиента говорит с уже запущенным ядром и свою базу не открывает."""
+
 from __future__ import annotations
+
+import json
+from urllib import error, request
 
 from mcp.server.fastmcp import FastMCP
 
-from uchenik.kb.articles import list_articles, read_article
-from uchenik.kb.proposals import list_proposals, read_proposal
-from uchenik.learn import import_directory
-from uchenik.store import connect, list_tasks, search
-from uchenik.settings import load_public
-from uchenik.mcp_tools import (
-    вебинар_закончить,
-    вебинар_начать,
-    выжимки,
-    опись,
-    пройти_курс,
-    предложения_агентам,
-    поиск_в_знаниях,
-    уроки_каталога,
-)
-from uchenik.telegram_bot import handle_phrase
+from uchenik.auth import token_for
+from uchenik.lifecycle import read_instance
 
 mcp = FastMCP("uchenik")
+_OFFLINE = "Ядро Ученика не запущено. Откройте программу. Окно потом можно закрыть."
+
+
+def kernel_call(name: str, arguments: dict | None = None) -> dict:
+    found = read_instance()
+    port = found.get("port")
+    if not isinstance(port, int):
+        raise OSError(_OFFLINE)
+    body = json.dumps(
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": name, "arguments": arguments or {}},
+        }
+    ).encode("utf-8")
+    call = request.Request(
+        f"http://127.0.0.1:{port}/mcp",
+        data=body,
+        method="POST",
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": "Bearer " + token_for("machine"),
+            "Host": "127.0.0.1",
+        },
+    )
+    try:
+        with request.urlopen(call, timeout=30) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except error.URLError as exc:
+        raise OSError(_OFFLINE) from exc
+    if not isinstance(payload, dict) or payload.get("error"):
+        message = ""
+        if isinstance(payload, dict) and isinstance(payload.get("error"), dict):
+            message = str(payload["error"].get("message") or "")
+        raise OSError(message or _OFFLINE)
+    text = payload["result"]["content"][0]["text"]
+    found_body = json.loads(text)
+    return found_body if isinstance(found_body, dict) else {"summary": text}
+
+
+def _safe(name: str, arguments: dict | None = None) -> dict:
+    try:
+        return kernel_call(name, arguments)
+    except OSError as exc:
+        return {"status": "blocked", "summary": str(exc) or _OFFLINE, "model_called": False}
 
 
 @mcp.tool()
 def uchenik_status() -> dict:
     """Состояние ядра: живые задачи и признак ключа, без секретов."""
-    public = load_public()
-    db = connect()
-    try:
-        tasks = list_tasks(db, limit=5)
-    finally:
-        db.close()
-    return {
-        "core": "running",
-        "key_set": public["key_set"],
-        "model": public["model"],
-        "balance": public["balance"]["status"],
-        "tasks": tasks,
-        "model_calls_in_this_process": 0,
-    }
+    return _safe("uchenik_status")
 
 
 @mcp.tool()
 def uchenik_search(query: str) -> dict:
     """Найти изученные фрагменты и записи энциклопедии. Модель не вызывается."""
-    db = connect()
-    try:
-        hits = search(db, query)
-        articles = list_articles(db, query, "", "", 8, None)["articles"]
-    finally:
-        db.close()
-    compact = [
-        {"id": item["id"], "title": item["title"], "kind": item["kind_label"], "source": item["source_label"], "version": item["version"]}
-        for item in articles
-    ]
-    return {"model_called": False, "hits": hits, "articles": compact}
+    return _safe("uchenik_search", {"query": query})
 
 
 @mcp.tool()
 def uchenik_read(knowledge_id: str, version: int = 0) -> dict:
     """Открыть одну запись энциклопедии с источником и версией. Модель не вызывается."""
-    db = connect()
-    try:
-        article = read_article(db, knowledge_id, version or None)
-    finally:
-        db.close()
-    return {
-        "model_called": False,
-        "id": article["id"],
-        "version": article["version"],
-        "title": article["title"],
-        "source": article["source_label"],
-        "body": article["body"],
-        "uncertainty": article["uncertainty"],
-        "links": [{"id": item["id"], "title": item["title"], "kind": item["kind_label"]} for item in article["links"]],
-    }
+    return _safe("uchenik_read", {"knowledge_id": knowledge_id, "version": version})
 
 
 @mcp.tool()
 def uchenik_list_proposals() -> dict:
     """Список проектов. Одобрить отсюда нельзя."""
-    db = connect()
-    try:
-        found = list_proposals(db, "", 20, 0)
-    finally:
-        db.close()
-    return {"model_called": False, "proposals": found["proposals"]}
+    return _safe("uchenik_list_proposals")
 
 
 @mcp.tool()
 def uchenik_get_proposal(proposal_id: str) -> dict:
     """Один проект: что изменится, откуда взялось, как откатить. Без одобрения."""
-    db = connect()
-    try:
-        proposal = read_proposal(db, proposal_id)
-    finally:
-        db.close()
-    proposal.pop("messages", None)
-    proposal["model_called"] = False
-    proposal["can_approve"] = False
-    return proposal
+    return _safe("uchenik_get_proposal", {"proposal_id": proposal_id})
 
 
 @mcp.tool()
-def uchenik_submit_task(directory: str) -> dict:
-    """Изучить папку с текстами. Возвращает номер задачи, не готовый пересказ."""
-    db = connect()
-    try:
-        result = import_directory(db, directory)
-    finally:
-        db.close()
-    return {
-        "task_id": result["task_id"],
-        "status": result["status"],
-        "summary": result["summary"],
-        "done": False if result["status"] == "running" else result["status"] == "completed",
-    }
+def uchenik_submit_task(grant: str = "") -> dict:
+    """Изучить папку, которую человек уже выбрал в окне. Произвольный путь не принимается."""
+    return _safe("uchenik_submit_task", {"grant": grant})
 
 
 @mcp.tool()
 def uchenik_telegram(phrase: str) -> dict:
     """Та же команда, что в окне и в Telegram. Модель не вызывается."""
-    db = connect()
-    try:
-        result = handle_phrase(db, phrase, origin="окно", allow_model=False)
-    finally:
-        db.close()
-    return {"task_id": result.get("task_id"), "summary": " ".join(result.get("replies") or []), "model_called": False}
+    return _safe("uchenik_telegram", {"phrase": phrase})
 
 
 @mcp.tool(name="поиск_в_знаниях")
 def tool_poisk(query: str) -> dict:
     """Найти изученное и записи. Модель не вызывается."""
-    return поиск_в_знаниях(query)
+    return _safe("поиск_в_знаниях", {"query": query})
 
 
 @mcp.tool(name="уроки_каталога")
 def tool_uroki() -> dict:
     """Карточки уроков, которые уже лежат в Учёбе."""
-    return уроки_каталога()
+    return _safe("уроки_каталога")
 
 
 @mcp.tool(name="опись")
 def tool_opis() -> dict:
     """Опись кабинета: уроки, материалы, минуты."""
-    return опись()
+    return _safe("опись")
 
 
 @mcp.tool(name="выжимки")
 def tool_vyzhimki() -> dict:
     """Расшифровки пройденных уроков и вебинара."""
-    return выжимки()
+    return _safe("выжимки")
 
 
 @mcp.tool(name="предложения_агентам")
 def tool_offers() -> dict:
     """Что из курса положить каждому агенту."""
-    return предложения_агентам()
+    return _safe("предложения_агентам")
 
 
 @mcp.tool(name="пройти_курс")
 def tool_proiti(url: str) -> dict:
     """Открыть кабинет по адресу. Пароль человек вводит сам."""
-    return пройти_курс(url)
+    return _safe("пройти_курс", {"url": url})
 
 
 @mcp.tool(name="вебинар_начать")
 def tool_webinar_start() -> dict:
     """Начать слушать вебинар."""
-    return вебинар_начать()
+    return _safe("вебинар_начать")
 
 
 @mcp.tool(name="вебинар_закончить")
 def tool_webinar_stop() -> dict:
     """Закончить вебинар и положить конспект в знания."""
-    return вебинар_закончить()
+    return _safe("вебинар_закончить")
 
 
 def main() -> None:

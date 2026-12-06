@@ -23,8 +23,12 @@ class LabelTests(unittest.TestCase):
         self.assertIn("$LOCALAPPDATA\\Uchenik", conf)
         rust = (ROOT / "src-tauri" / "src" / "main.rs").read_text(encoding="utf-8")
         self.assertIn('windows_subsystem = "windows"', rust)
-        self.assertIn("assign_job", rust)
+        self.assertIn("CommandExt", rust)
+        self.assertNotIn("UCHENIK_PARENT_PID", rust)
+        self.assertNotIn("stop_stray_cores", rust)
+        self.assertIn("Выход", rust)
         self.assertIn("taskkill", conf)
+        self.assertNotIn("$APPDATA\\Uchenik", conf)
         css = (ROOT / "ui" / "style.css").read_text(encoding="utf-8")
         self.assertIn(".btn.back{position:sticky", css)
         self.assertIn("#wizard-bar{position:sticky", css)
@@ -33,13 +37,17 @@ class LabelTests(unittest.TestCase):
             self.assertIn(word, floating)
 
     def test_health_names_this_core(self):
-        os.environ["UCHENIK_TOKEN"] = "probe-token"
+        import tempfile
+
+        os.environ["UCHENIK_HOME"] = tempfile.mkdtemp(prefix="uchenik-label-")
         from uchenik.server import health
 
         found = health()
         self.assertEqual(found["name"], "uchenik")
-        self.assertEqual(found["token"], "probe-token")
-        self.assertEqual(found["version"], "0.1.9")
+        self.assertNotIn("token", found)
+        self.assertEqual(found["version"], "0.1.10")
+        self.assertTrue(found["instance_id"])
+        self.assertEqual(found["db"], "ok")
 
 
 if __name__ == "__main__":

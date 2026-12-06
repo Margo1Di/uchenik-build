@@ -171,4 +171,6 @@ CREATE TABLE IF NOT EXISTS kb_executions (
 
 
 def ensure(db) -> None:
-    db.executescript(SCHEMA)
+    from uchenik.migrate import migrate
+
+    migrate(db)

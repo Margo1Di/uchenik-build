@@ -53,7 +53,19 @@ document.getElementById("theme").onclick = () => {
 applyTheme(document.body.classList.contains("dark") ? "dark" : "light");
 
 async function api(path, options) {
-  const response = await fetch(path, options);
+  const opts = Object.assign({}, options || {});
+  const headers = new Headers(opts.headers || {});
+  if (!window.__UCHENIK_TOKEN__ && window.__TAURI__ && window.__TAURI__.core) {
+    try {
+      window.__UCHENIK_TOKEN__ = await window.__TAURI__.core.invoke("session_token");
+    } catch (error) {}
+  }
+  if (window.__UCHENIK_TOKEN__ && !headers.has("Authorization")) {
+    headers.set("Authorization", "Bearer " + window.__UCHENIK_TOKEN__);
+  }
+  if (opts.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
+  opts.headers = headers;
+  const response = await fetch(path, opts);
   const data = await response.json();
   if (!response.ok) {
     const detail = typeof data.error === "string"
@@ -140,12 +152,12 @@ document.getElementById("import-folder").onclick = async () => {
       status("Выбор папки открывается в окне программы Ученик, системным диалогом.");
       return;
     }
-    const directory = await tauri.core.invoke("pick_folder");
-    if (!directory) return;
+    const grant = await tauri.core.invoke("pick_import");
+    if (!grant) return;
     const result = await api("/v1/imports", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ directory }),
+      body: JSON.stringify({ grant }),
     });
     status(result.summary);
     loadContinue();
@@ -642,7 +654,6 @@ async function postJson(path, body, actor) {
     "Content-Type": "application/json",
     "Idempotency-Key": newKey(),
   };
-  if (actor) headers["X-Uchenik-Actor"] = actor;
   return api(path, { method: "POST", headers, body: JSON.stringify(body) });
 }
 

@@ -8,7 +8,7 @@ from __future__ import annotations
 from uchenik.kb.articles import list_articles, read_article
 from uchenik.kb.errors import KbError
 from uchenik.kb.proposals import list_proposals, read_proposal
-from uchenik.learn import import_directory
+from uchenik.grants import import_grant
 from uchenik.settings import load_public
 from uchenik.store import connect, list_tasks, search
 from uchenik.mcp_tools import (
@@ -31,7 +31,9 @@ def handle(message: dict) -> dict:
     ident = message.get("id")
     params = message.get("params") if isinstance(message.get("params"), dict) else {}
     if method == "initialize":
-        return _result(ident, {"protocolVersion": "2024-11-05", "capabilities": {"tools": {}}, "serverInfo": {"name": "uchenik", "version": "0.1.5"}})
+        from uchenik import __version__
+
+        return _result(ident, {"protocolVersion": "2024-11-05", "capabilities": {"tools": {}}, "serverInfo": {"name": "uchenik", "version": __version__}})
     if method == "tools/list":
         return _result(
             ident,
@@ -42,7 +44,7 @@ def handle(message: dict) -> dict:
                     {"name": "uchenik_read", "description": "Открыть одну запись энциклопедии.", "inputSchema": {"type": "object", "properties": {"knowledge_id": {"type": "string"}, "version": {"type": "integer"}}, "required": ["knowledge_id"]}},
                     {"name": "uchenik_list_proposals", "description": "Список проектов без права одобрять.", "inputSchema": {"type": "object", "properties": {}}},
                     {"name": "uchenik_get_proposal", "description": "Один проект без права одобрять.", "inputSchema": {"type": "object", "properties": {"proposal_id": {"type": "string"}}, "required": ["proposal_id"]}},
-                    {"name": "uchenik_submit_task", "description": "Принять папку текстов. Возвращает номер задачи.", "inputSchema": {"type": "object", "properties": {"directory": {"type": "string"}}, "required": ["directory"]}},
+                    {"name": "uchenik_submit_task", "description": "Принять папку, которую человек уже выбрал в окне. Произвольный путь не принимается.", "inputSchema": {"type": "object", "properties": {"grant": {"type": "string"}}, "required": ["grant"]}},
                     {"name": "uchenik_telegram", "description": "Та же команда, что в окне и в Telegram: изучить выбранный канал, сохранить текст, напомнить о практике. Модель не вызывается.", "inputSchema": {"type": "object", "properties": {"phrase": {"type": "string"}}, "required": ["phrase"]}},
                     {"name": "поиск_в_знаниях", "description": "Найти изученное и записи.", "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}},
                     {"name": "уроки_каталога", "description": "Карточки уроков в Учёбе.", "inputSchema": {"type": "object", "properties": {}}},
@@ -124,9 +126,15 @@ def _call(name: str, arguments: dict) -> dict:
         proposal["can_approve"] = False
         return proposal
     if name == "uchenik_submit_task":
+        if any(key in arguments for key in ("directory", "path", "folder")):
+            return {
+                "task_id": None,
+                "status": "failed",
+                "summary": "Папку выбирают в окне Ученика. Произвольный путь не принимается.",
+            }
         db = connect()
         try:
-            result = import_directory(db, str(arguments.get("directory") or ""))
+            result = import_grant(db, str(arguments.get("grant") or ""))
         finally:
             db.close()
         return {"task_id": result["task_id"], "status": result["status"], "summary": result["summary"]}

@@ -462,7 +462,11 @@ class KnowledgeHttpTests(unittest.TestCase):
             request.add_header("Content-Type", "application/json")
         if idempotency:
             request.add_header("Idempotency-Key", idempotency)
-        request.add_header("X-Uchenik-Actor", actor)
+        from uchenik.auth import token_for
+
+        request.add_header("Authorization", "Bearer " + token_for("human" if actor == "human" else "machine"))
+        # Заголовок роли врёт нарочно: право даёт только секрет.
+        request.add_header("X-Uchenik-Actor", "machine" if actor == "human" else "human")
         try:
             with urllib.request.urlopen(request) as response:
                 return response.status, json.loads(response.read().decode())

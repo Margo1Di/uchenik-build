@@ -49,22 +49,40 @@ if (-not $exe) {
 Write-Output "exe $($exe.FullName)"
 Start-Process -FilePath $exe.FullName | Out-Null
 Start-Sleep -Seconds 12
-$port = "8765"
-$portFile = Join-Path $env:TEMP "uchenik-port.txt"
-$tokenFile = Join-Path $env:TEMP "uchenik-token.txt"
-if (Test-Path $portFile) { $port = (Get-Content $portFile -Raw).Trim() }
-if (-not (Test-Path $tokenFile)) {
+function Get-UchenikRuntime {
+  $homes = @()
+  if ($env:UCHENIK_HOME) { $homes += $env:UCHENIK_HOME }
+  if ($env:APPDATA) { $homes += (Join-Path $env:APPDATA "Uchenik") }
+  foreach ($home in $homes) {
+    $metaPath = Join-Path $home "runtime\instance.json"
+    $tokenPath = Join-Path $home "runtime\human.token"
+    if ((Test-Path -LiteralPath $metaPath) -and (Test-Path -LiteralPath $tokenPath)) {
+      $meta = Get-Content -LiteralPath $metaPath -Raw | ConvertFrom-Json
+      $secret = (Get-Content -LiteralPath $tokenPath -Raw).Trim()
+      return @{ port = [string]$meta.port; token = $secret; version = [string]$meta.version }
+    }
+  }
+  return $null
+}
+$runtime = Get-UchenikRuntime
+if (-not $runtime) {
   Write-Output "NO_TOKEN"
   exit 1
 }
-$token = (Get-Content $tokenFile -Raw).Trim()
+$port = $runtime.port
+$token = $runtime.token
 try {
-  $health = Invoke-RestMethod -Uri "http://127.0.0.1:${port}/health" -TimeoutSec 8
+  $health = Invoke-RestMethod -Uri "http://127.0.0.1:${port}/health" -Headers @{ Authorization = "Bearer $token" } -TimeoutSec 8
 } catch {
   Write-Output "HEALTH_DOWN"
   exit 1
 }
-if ($health.name -ne "uchenik" -or $health.token -ne $token) {
+if ($health.PSObject.Properties.Name -contains "token") {
+  Write-Output "TOKEN_LEAK"
+  exit 1
+}
+$expected = (Get-Content -Raw "src-tauri\tauri.conf.json" | ConvertFrom-Json).version
+if ($health.name -ne "uchenik" -or $health.role -ne "human" -or $health.version -ne $expected) {
   Write-Output "FOREIGN_CORE"
   exit 1
 }
@@ -127,14 +145,15 @@ function Get-WindowTitles {
 }
 $before = Get-WindowTitles
 $start = @{ start = $true } | ConvertTo-Json -Compress
-Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8765/v1/webinar -ContentType application/json -Body $start | Out-Null
-Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8765/v1/capture -ContentType application/json -Body $start | Out-Null
+$auth = @{ Authorization = "Bearer $token" }
+Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:${port}/v1/webinar" -Headers $auth -ContentType application/json -Body $start | Out-Null
+Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:${port}/v1/capture" -Headers $auth -ContentType application/json -Body $start | Out-Null
 Start-Sleep -Seconds 60
 $after = Get-WindowTitles
 $stop = @{ stop = $true } | ConvertTo-Json -Compress
 $finish = @{ text = " " } | ConvertTo-Json -Compress
-Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8765/v1/webinar -ContentType application/json -Body $finish | Out-Null
-Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8765/v1/capture -ContentType application/json -Body $stop | Out-Null
+Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:${port}/v1/webinar" -Headers $auth -ContentType application/json -Body $finish | Out-Null
+Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:${port}/v1/capture" -Headers $auth -ContentType application/json -Body $stop | Out-Null
 $bad = "powershell","cmd","python","ffmpeg","conhost","WindowsTerminal"
 $fresh = @()
 foreach ($row in $after) {
@@ -160,8 +179,32 @@ $window = Get-Process -Name "uchenik" -ErrorAction SilentlyContinue | Select-Obj
 if ($window) {
   $window.CloseMainWindow() | Out-Null
   Start-Sleep -Seconds 3
-  if (-not $window.HasExited) { Stop-Process -Id $window.Id -Force }
 }
+try {
+  $still = Invoke-RestMethod -Uri "http://127.0.0.1:${port}/health" -Headers @{ Authorization = "Bearer $token" } -TimeoutSec 8
+} catch {
+  Write-Output "KERNEL_DIED"
+  exit 1
+}
+if ($still.version -ne $expected) {
+  Write-Output "VERSION_LOST"
+  exit 1
+}
+$cores = @(Get-Process | Where-Object { $_.ProcessName -like "uchenik-core*" })
+# Одно ядро. Сборка PyInstaller onefile показывает его двумя процессами, не десятком.
+if ($cores.Count -lt 1 -or $cores.Count -gt 2) {
+  Write-Output ("CORE_COUNT " + $cores.Count)
+  exit 1
+}
+$bye = @{ confirmation = $true } | ConvertTo-Json -Compress
+try {
+  Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:${port}/v1/runtime/stop" -Headers @{ Authorization = "Bearer $token" } -ContentType application/json -Body $bye | Out-Null
+} catch {
+  Write-Output "STOP_FAILED"
+  exit 1
+}
+Start-Sleep -Seconds 2
+Get-Process | Where-Object { $_.ProcessName -like "uchenik*" } | Stop-Process -Force -ErrorAction SilentlyContinue
 Start-Sleep -Seconds 2
 $left = @(Get-Process | Where-Object { $_.ProcessName -like "uchenik*" })
 if ($left.Count -gt 0) {

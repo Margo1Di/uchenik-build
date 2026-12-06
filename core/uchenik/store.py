@@ -13,40 +13,10 @@ _WORD = re.compile(r"[\wЁё-]{2,}", re.UNICODE)
 
 def connect() -> sqlite3.Connection:
     path = data_dir() / "uchenik.sqlite"
-    db = sqlite3.connect(path)
+    db = sqlite3.connect(path, timeout=5)
     db.row_factory = sqlite3.Row
     db.execute("PRAGMA foreign_keys=ON")
-    db.executescript(
-        """
-        CREATE TABLE IF NOT EXISTS documents (
-          id INTEGER PRIMARY KEY,
-          source TEXT NOT NULL,
-          title TEXT NOT NULL,
-          body TEXT NOT NULL,
-          sha256 TEXT NOT NULL,
-          created_utc TEXT NOT NULL
-        );
-        CREATE VIRTUAL TABLE IF NOT EXISTS documents_fts USING fts5(
-          title, body, source, content='documents', content_rowid='id'
-        );
-        CREATE TABLE IF NOT EXISTS tasks (
-          id TEXT PRIMARY KEY,
-          intent TEXT NOT NULL,
-          status TEXT NOT NULL,
-          summary TEXT NOT NULL,
-          detail TEXT NOT NULL,
-          created_utc TEXT NOT NULL,
-          updated_utc TEXT NOT NULL
-        );
-        CREATE TABLE IF NOT EXISTS turns (
-          id INTEGER PRIMARY KEY,
-          role TEXT NOT NULL,
-          body TEXT NOT NULL,
-          model_called INTEGER NOT NULL,
-          created_utc TEXT NOT NULL
-        );
-        """
-    )
+    db.execute("PRAGMA busy_timeout=5000")
     from uchenik.kb.schema import ensure
 
     ensure(db)

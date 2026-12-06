@@ -92,6 +92,7 @@ jobs:
             --hidden-import numpy \
             --hidden-import keyring \
             --collect-submodules keyring \
+            --hidden-import cryptography.hazmat.primitives.asymmetric.ed25519 \
             --hidden-import telethon \
             --hidden-import opentele2 \
             --hidden-import sherpa_onnx \
@@ -246,6 +247,7 @@ jobs:
             --hidden-import numpy \
             --hidden-import keyring \
             --collect-submodules keyring \
+            --hidden-import cryptography.hazmat.primitives.asymmetric.ed25519 \
             --hidden-import telethon \
             --collect-submodules telethon \
             --hidden-import opentele2 \
@@ -352,9 +354,14 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/old"
-          gh release download uchenik-v0.1.9-47633999168 --repo Margo1Di/uchenik-build --pattern 'Uchenik_0.1.9_windows-setup.exe' --dir "$RUNNER_TEMP/old" --clobber
-          python3 -c 'import hashlib,pathlib,sys; p=pathlib.Path(sys.argv[1]); d=hashlib.sha256(p.read_bytes()).hexdigest(); assert d=="4c1fdf04bdf81ed9ba1a341e5c173ed2f0b8b0c624ccc4cf6caf617b05653107", d' "$RUNNER_TEMP/old/Uchenik_0.1.9_windows-setup.exe"
-          old="$RUNNER_TEMP/old/Uchenik_0.1.9_windows-setup.exe"
+          if ! gh release download uchenik-0.1.9-2 --repo Margo1Di/uchenik-build --pattern '*windows-setup.exe' --dir "$RUNNER_TEMP/old" --clobber; then
+            echo "uchenik-0.1.9-2 не скачался, берём прежний черновик 0.1.9"
+            gh release download uchenik-v0.1.9-47633999168 --repo Margo1Di/uchenik-build --pattern 'Uchenik_0.1.9_windows-setup.exe' --dir "$RUNNER_TEMP/old" --clobber
+            python3 -c 'import hashlib,pathlib,sys; p=pathlib.Path(sys.argv[1]); d=hashlib.sha256(p.read_bytes()).hexdigest(); assert d=="4c1fdf04bdf81ed9ba1a341e5c173ed2f0b8b0c624ccc4cf6caf617b05653107", d' "$RUNNER_TEMP/old/Uchenik_0.1.9_windows-setup.exe"
+          fi
+          old=$(find "$RUNNER_TEMP/old" -name '*.exe' | head -1)
+          test -n "$old"
+          test -s "$old"
           if command -v cygpath >/dev/null; then old="$(cygpath -w "$old")"; fi
           {
             echo "OLD_SETUP<<UCHENIK_OLD_END"

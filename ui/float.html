@@ -58,10 +58,18 @@
       feed.appendChild(row);
       feed.scrollTop = feed.scrollHeight;
     }
+    async function authHeaders(extra) {
+      if (!window.__UCHENIK_TOKEN__ && window.__TAURI__ && window.__TAURI__.core) {
+        try { window.__UCHENIK_TOKEN__ = await window.__TAURI__.core.invoke("session_token"); } catch (error) {}
+      }
+      const headers = Object.assign({ "Content-Type": "application/json" }, extra || {});
+      if (window.__UCHENIK_TOKEN__) headers.Authorization = "Bearer " + window.__UCHENIK_TOKEN__;
+      return headers;
+    }
     async function post(path, body) {
       const response = await fetch(path, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: await authHeaders(),
         body: JSON.stringify(body || {}),
       });
       const data = await response.json();
@@ -70,7 +78,7 @@
     }
     async function tick() {
       try {
-        const data = await fetch("/v1/webinar").then((response) => response.json());
+        const data = await fetch("/v1/webinar", { headers: await authHeaders() }).then((response) => response.json());
         document.getElementById("hear").textContent = data.hear ? "● Слышу" : "Слышу";
         document.getElementById("see").textContent = data.see ? "● Вижу" : "Вижу";
         document.getElementById("keep").textContent = data.remember ? "● Запоминаю" : "Запоминаю";
