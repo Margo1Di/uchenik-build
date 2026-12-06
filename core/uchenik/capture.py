@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import json
 import os
 import subprocess
 import sys
@@ -170,3 +171,52 @@ def start_recording(db_factory, grab=grab_png, interval: float = INTERVAL_SECOND
 def stop_recording() -> dict:
     _stop.set()
     return {"status": "completed", "summary": "Запись экрана остановлена."}
+
+
+def list_sources(collect=None) -> dict:
+    """Окна и экраны только те, что вернула система. Своих названий не добавляем."""
+    collector = collect or _collect_os
+    try:
+        found = list(collector())
+    except OSError:
+        return {"sources": [], "summary": "Список окон не снялся.", "model_called": False}
+    sources = []
+    for item in found:
+        if not isinstance(item, dict):
+            continue
+        kind = item.get("kind")
+        title = " ".join(str(item.get("title") or "").split())
+        if kind not in {"window", "screen"} or not title:
+            continue
+        sources.append({"kind": kind, "id": str(item.get("id") or title)[:80], "title": title[:200]})
+    return {"sources": sources, "summary": "Список снят с компьютера.", "model_called": False}
+
+
+def _collect_os() -> list[dict]:
+    if sys.platform == "win32":
+        script = (
+            "Add-Type -AssemblyName System.Windows.Forms; "
+            "$rows = @(); "
+            "foreach ($s in [System.Windows.Forms.Screen]::AllScreens) { "
+            "$rows += [pscustomobject]@{kind='screen'; id=$s.DeviceName; title=$s.DeviceName} }; "
+            "foreach ($p in Get-Process) { if ($p.MainWindowTitle) { "
+            "$rows += [pscustomobject]@{kind='window'; id=[string]$p.Id; title=$p.MainWindowTitle} } }; "
+            "$rows | ConvertTo-Json -Compress"
+        )
+        ran = quiet_run(["powershell", "-NoProfile", "-Command", script], capture_output=True, text=True, timeout=15, check=False)
+    elif sys.platform == "darwin":
+        script = (
+            'tell application "System Events" to get {name, title} of windows of (processes whose background only is false)'
+        )
+        ran = quiet_run(["osascript", "-e", script], capture_output=True, text=True, timeout=15, check=False)
+    else:
+        raise OSError("Список окон на этой системе не снимается.")
+    if ran.returncode != 0 or not (ran.stdout or "").strip():
+        raise OSError("Список окон не снялся.")
+    if sys.platform == "darwin":
+        titles = [part.strip() for part in ran.stdout.split(",") if part.strip()]
+        return [{"kind": "window", "id": title, "title": title} for title in titles]
+    found = json.loads(ran.stdout)
+    if isinstance(found, dict):
+        found = [found]
+    return found if isinstance(found, list) else []

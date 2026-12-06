@@ -6,11 +6,24 @@ from uchenik.store import add_turn, search
 MODEL_CALLS = {"count": 0}
 
 
-def openai_complete(base_url: str, api_key: str, model: str, messages: list[dict]) -> str:
-    from openai import OpenAI
+def openai_complete(base_url: str, api_key: str, model: str, messages: list[dict], opener=None) -> str:
+    from uchenik.provider_errors import ProviderError, explain
 
-    client = OpenAI(api_key=api_key, base_url=base_url, timeout=45, max_retries=0)
-    response = client.chat.completions.create(model=model, messages=messages, max_tokens=700)
+    try:
+        if opener is not None:
+            response = opener(model, messages)
+        else:
+            from openai import OpenAI
+
+            client = OpenAI(api_key=api_key, base_url=base_url, timeout=45, max_retries=0)
+            response = client.chat.completions.create(model=model, messages=messages, max_tokens=700)
+    except ProviderError:
+        raise
+    except Exception as exc:
+        failure = explain(exc)
+        if api_key and api_key in failure.text:
+            failure = explain(TimeoutError())
+        raise failure from None
     return (response.choices[0].message.content or "").strip()
 
 
@@ -59,7 +72,9 @@ def reply(db, message: str, complete=None, *, use_model: bool = True) -> dict:
             answer = complete_user(messages[-1]["content"])
         MODEL_CALLS["count"] += 1
     except Exception as exc:  # noqa: BLE001 — текст исключения может содержать ключ
-        answer = "Не получилось спросить. Ключ остался у тебя на компьютере."
+        from uchenik.provider_errors import ProviderError, explain
+
+        answer = exc.text if isinstance(exc, ProviderError) else explain(exc).text
         add_turn(db, "uchenik", answer, False)
         db.commit()
         return {"status": "failed", "model_called": False, "answer": answer, "hits": hits, "error": type(exc).__name__}

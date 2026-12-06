@@ -73,7 +73,10 @@ def student_complete(messages: list[dict]) -> str:
     try:
         text = openai_complete(public["base_url"], secret, public["model"], messages)
     except Exception as exc:
-        raise KbError(503, "PROVIDER_UNKNOWN", f"Провайдер не ответил ({type(exc).__name__}). Ключ не записан в журнал.") from None
+        from uchenik.provider_errors import ProviderError, explain
+
+        failure = exc if isinstance(exc, ProviderError) else explain(exc)
+        raise KbError(failure.status, failure.code, failure.text, "Повтори чуть позже.") from None
     MODEL_CALLS["count"] += 1
     return text
 

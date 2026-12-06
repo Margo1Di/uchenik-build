@@ -14,7 +14,7 @@ from urllib.parse import urlparse
 from uchenik import __version__
 from uchenik.backup import create_backup, list_backups, restore_backup
 from uchenik.browser import open_course, read_course, read_open_page
-from uchenik.capture import ask_screen, capture_once, remember_moment, start_recording, status as capture_status, stop_recording
+from uchenik.capture import ask_screen, capture_once, list_sources, remember_moment, start_recording, status as capture_status, stop_recording
 from uchenik.connect import handle_request, list_apps, snippet
 from uchenik.mcp_http import handle as mcp_http
 from uchenik.mcp_tasks import http_task
@@ -218,6 +218,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         if parsed.path == "/v1/webinar":
             self._send(200, sound_status())
+            return
+        if parsed.path == "/v1/capture/sources":
+            self._send(200, list_sources())
             return
         if parsed.path == "/v1/capture":
             self._send(200, capture_status())

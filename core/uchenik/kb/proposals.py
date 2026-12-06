@@ -356,7 +356,10 @@ def _ask_about_project(row, message: str, complete) -> str:
     except KbError:
         raise
     except Exception as exc:
-        raise KbError(503, "PROVIDER_UNKNOWN", f"Провайдер не ответил ({type(exc).__name__}). Ключ не записан в журнал.") from None
+        from uchenik.provider_errors import explain
+
+        failure = explain(exc)
+        raise KbError(failure.status, failure.code, failure.text, "Повтори чуть позже.") from None
     if not isinstance(answer, str) or not answer.strip():
         raise KbError(503, "PROVIDER_UNKNOWN", "Провайдер вернул пустой ответ. Проект не изменён.")
     return answer.strip()[:4000]

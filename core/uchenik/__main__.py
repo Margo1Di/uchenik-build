@@ -77,6 +77,32 @@ def profile() -> int:
     return 0 if report["ok"] else 1
 
 
+def session() -> int:
+    """Короткий замер занятия: локальная база, без нейросети. Порог комплекта 1800 МиБ."""
+    started = time.perf_counter()
+    samples = []
+    from uchenik.store import connect
+
+    for _ in range(3):
+        db = connect()
+        db.execute("select 1").fetchone()
+        db.close()
+        samples.append(_rss_mib())
+        time.sleep(0.2)
+    numbers = [item for item in samples if item is not None]
+    peak = max(numbers) if numbers else None
+    report = {
+        "kind": "session",
+        "seconds": round(time.perf_counter() - started, 3),
+        "peak_rss_mib": None if peak is None else round(peak, 2),
+        "goal_active_rss_mib": 1800,
+        "paid_calls": 0,
+    }
+    report["ok"] = peak is None or peak <= 1800
+    print(json.dumps(report, ensure_ascii=False))
+    return 0 if report["ok"] else 1
+
+
 def _bundle_check(out_path: str) -> int:
     report = {"shtirlits": False, "sherpa": False, "browser": False, "mcp": False, "audio": True}
     try:
@@ -145,6 +171,8 @@ def main() -> None:
         raise SystemExit(measure())
     if args == ["--profile"]:
         raise SystemExit(profile())
+    if args == ["--session"]:
+        raise SystemExit(session())
     if args == ["voice-fetch"]:
         from uchenik.voice.audio import VoiceError
         from uchenik.voice.model import ensure_model

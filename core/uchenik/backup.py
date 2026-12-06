@@ -11,6 +11,7 @@ import json
 import shutil
 import sqlite3
 import uuid
+import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -261,3 +262,71 @@ def restore_backup(name: str) -> dict:
         "task_ids": tasks,
         "live_replaced": False,
     }
+
+
+def export_instance(dest: Path) -> dict:
+    """Архив для другого экземпляра: база, хеш и проверка целостности. Ключей внутри нет."""
+    source = data_dir() / _DB
+    if not source.is_file() or source.is_symlink():
+        return {"status": "failed", "summary": "Базы ещё нет. Сначала сохрани материалы."}
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    folder = dest.parent / (dest.stem + "-pack")
+    if folder.exists():
+        shutil.rmtree(folder)
+    folder.mkdir()
+    database = folder / _DB
+    try:
+        _online_backup(source, database)
+    except sqlite3.Error:
+        shutil.rmtree(folder, ignore_errors=True)
+        return {"status": "failed", "summary": "Не удалось снять копию для переноса."}
+    if _integrity(database) != "ok":
+        shutil.rmtree(folder, ignore_errors=True)
+        return {"status": "failed", "summary": "Копия для переноса не прошла проверку целостности."}
+    manifest = {
+        "schema_version": 1,
+        "integrity": "ok",
+        "secrets_included": False,
+        "sha256": _sha256(database),
+    }
+    (folder / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    if dest.exists():
+        dest.unlink()
+    with zipfile.ZipFile(dest, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.write(database, _DB)
+        archive.write(folder / "manifest.json", "manifest.json")
+    shutil.rmtree(folder, ignore_errors=True)
+    return {"status": "completed", "summary": "Архив для другого экземпляра готов. Целостность проверена.", "path": str(dest), "integrity": "ok"}
+
+
+def import_instance(archive: Path, home: Path) -> dict:
+    """Проверяет архив и открывает его в другом каталоге. Текущую базу не заменяет."""
+    if home.resolve() == data_dir().resolve():
+        return {"status": "failed", "summary": "Импорт только в другой экземпляр. Текущие занятия не тронуты."}
+    if not archive.is_file() or archive.is_symlink():
+        return {"status": "failed", "summary": "Архива нет."}
+    scratch = home.parent / (home.name + "-check")
+    if scratch.exists():
+        shutil.rmtree(scratch)
+    scratch.mkdir(parents=True)
+    try:
+        with zipfile.ZipFile(archive) as packed:
+            names = set(packed.namelist())
+            if names != {_DB, "manifest.json"}:
+                return {"status": "failed", "summary": "В архиве лишние файлы. Импорт остановлен."}
+            packed.extractall(scratch)
+        manifest = json.loads((scratch / "manifest.json").read_text(encoding="utf-8"))
+        database = scratch / _DB
+        if manifest.get("secrets_included") is not False or manifest.get("sha256") != _sha256(database):
+            return {"status": "failed", "summary": "Архив не совпал с манифестом. Импорт остановлен."}
+        if _integrity(database) != "ok":
+            return {"status": "failed", "summary": "Архив не прошёл проверку целостности. Импорт остановлен."}
+        if home.exists():
+            shutil.rmtree(home)
+        home.mkdir(parents=True)
+        shutil.copy2(database, home / _DB)
+    except (OSError, ValueError, zipfile.BadZipFile, json.JSONDecodeError):
+        return {"status": "failed", "summary": "Архив не читается. Импорт остановлен."}
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
+    return {"status": "completed", "summary": "Данные открыты в другом экземпляре. Текущие занятия не заменены.", "integrity": "ok", "live_replaced": False}

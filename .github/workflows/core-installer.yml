@@ -80,6 +80,7 @@ jobs:
           python -m unittest discover -s core/tests -p 'test_*.py'
           python -m uchenik --measure > measure-source.json
           python -m uchenik --profile > resource-profile.json
+          python -m uchenik --session > resource-session.json
         env:
           PYTHONPATH: core
           UCHENIK_SKIP_LIVE_BROWSER: "1"
@@ -122,6 +123,7 @@ jobs:
           python -m unittest discover -s core/tests -p 'test_*.py'
           python -m uchenik --measure > measure-source.json
           python -m uchenik --profile > resource-profile.json
+          python -m uchenik --session > resource-session.json
         env:
           PYTHONPATH: core
           UCHENIK_SKIP_LIVE_BROWSER: "1"
@@ -263,6 +265,7 @@ jobs:
           python -m unittest discover -s core/tests -p 'test_*.py'
           python -m uchenik --measure > measure-source.json
           python -m uchenik --profile > resource-profile.json
+          python -m uchenik --session > resource-session.json
         env:
           PYTHONPATH: core
           UCHENIK_SKIP_LIVE_BROWSER: "1"
@@ -489,6 +492,7 @@ jobs:
             measure-source.json
             measure-frozen.json
             resource-profile.json
+            resource-session.json
             signing-status.json
             app-window.png
             app-connect.png

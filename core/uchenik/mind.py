@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import subprocess
 from pathlib import Path
 
 from uchenik.winquiet import run as quiet_run
@@ -79,18 +80,22 @@ def _find(name: str, extension_glob: str, patterns: tuple[str, ...]) -> str:
     return ""
 
 
-def _run(exe: str, args: list[str], prompt: str) -> str:
+def _run(exe: str, args: list[str], prompt: str, timeout: int = 45) -> str:
     try:
         result = quiet_run(
             [exe, *args],
             input=prompt,
             text=True,
             capture_output=True,
-            timeout=45,
+            timeout=timeout,
             check=False,
             env={**os.environ, "NO_PROXY": "*"},
         )
-    except (OSError, TimeoutError):
+    except (TimeoutError, subprocess.TimeoutExpired) as exc:
+        from uchenik.provider_errors import explain
+
+        raise explain(exc) from None
+    except OSError:
         return ""
     if result.returncode != 0:
         return ""

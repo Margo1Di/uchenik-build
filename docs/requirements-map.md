@@ -26,16 +26,16 @@
 | N03, N04 | SYNTHETIC_PASS | Заметка правится и удаляется с подтверждением, `test_note_roundtrip_edit_bind_delete`. |
 | H02 | SYNTHETIC_PASS | «Выбрать» отправляет файлы в `POST /v1/imports`. |
 | H03 | SYNTHETIC_PASS | «Поручить» открывает системный диалог папки и импортирует её. |
-| H01 | OPEN | «Подключиться» запускает существующий захват. `GET /v1/capture/sources` в ядре нет, выбор окна не выдумывается. |
-| H04 | OPEN | «Продолжить» открывает обучение. `POST /v1/tasks/{id}/resume` ядро не отдаёт. |
+| H01 | SYNTHETIC_PASS | `GET /v1/capture/sources` отдаёт только то, что вернула система. `test_sources_are_only_what_the_system_returned` |
+| H04 | SYNTHETIC_PASS | Уже в 8601cc1: `POST /v1/tasks/{id}/resume`. `test_task_card_cancel_and_resume_use_the_version` |
 | A01 | SYNTHETIC_PASS | Экран «Деятельность» читает `GET /v1/activity`. |
-| A02–A05 | OPEN | Список задач показывает состояние и номер. Карточка и отмена вызывают `/v1/tasks/{id}` и `/cancel`; пока ядро отвечает ошибкой, она показывается как есть. Потока событий нет. |
-| C03 | OPEN | Отдельных контекстов диалога в ядре нет. |
+| A02–A05 | SYNTHETIC_PASS | Карточка и отмена: `test_task_card_cancel_and_resume_use_the_version`. Поток: `test_stream_replays_after_the_cursor_and_keeps_the_next_event` |
+| C03 | SYNTHETIC_PASS | Уже в 4fffdec: `POST /v1/contexts`. `test_creating_a_context_is_one_event_and_a_repeat_does_not_make_another` |
 | L02, L06, L18 | SYNTHETIC_PASS | `POST /v1/sources`, `POST /v1/learning-plans`, `GET /v1/lessons/{id}/coverage` отвечают данными, не ошибкой. `test_rights_plan_and_coverage_over_http` |
 | L09, L10, L11, L13 | SYNTHETIC_PASS | `POST /v1/schedules`, `PATCH /v1/schedules/{id}`, `POST /v1/schedules/{id}/cancel`, `POST /v1/sessions/{id}/preflight`. Нет школы — отказ. Потоки не идут — `CAPTURE_GAP`, не выдуманный успех. `test_schedule_and_preflight_answer` |
 | P06, P07 | SYNTHETIC_PASS | «Развитие» уже шлёт `POST /v1/human-approval/challenge` и `confirm`. Итог обучения шлёт challenge в Telegram и не подтверждает запись из окна. |
 | T17 | SYNTHETIC_PASS | «Проверить устройство» читает `GET /health`. |
-| T19 | OPEN | «Проверить уведомление» вызывает `POST /v1/notifications/test`. Ручки нет, ошибка честная. |
+| T19 | SYNTHETIC_PASS | `POST /v1/notifications/test`. На Windows и Mac вызывается системное уведомление. `test_windows_and_mac_notifications_call_the_system` |
 | Обращение | SYNTHETIC_PASS | `core/tests/test_address.py` не пускает «вы/вас/ваш» и формы «нажмите/откройте» в строках для ученика. |
 
 ## Зона ядра
@@ -56,7 +56,11 @@
 | A02, A03, A04, H04 | SYNTHETIC_PASS | `GET /v1/tasks/{id}`, `GET /v1/tasks/{id}/result`, `POST /v1/tasks/{id}/cancel`, `POST /v1/tasks/{id}/resume`. Чужая версия даёт CONFLICT и не меняет задачу. `core/tests/test_task_http.py` | — |
 | A05 | SYNTHETIC_PASS | `WS /v1/events`: тот же секрет и Origin, повтор с `after_sequence` не теряет событие, дырка в номерах помечена. Кадры считает wsproto. `core/tests/test_events.py` | — |
 | C03 | SYNTHETIC_PASS | `POST /v1/contexts`: один ключ повтора — один контекст, путь даёт SOURCE_FORBIDDEN, событие `context.created` видно в потоке. Тот же тест | — |
-| T19 | SYNTHETIC_PASS | `POST /v1/notifications/test` для канала `window` пишет `notification.tested`. Другой канал — TOOL_UNAVAILABLE. Тот же тест | Системный тост не подменяется успехом |
+| T19 | SYNTHETIC_PASS | Канал `window` пишет событие. На Windows и Mac команда системы: `test_windows_and_mac_notifications_call_the_system`. Сбой команды — TOOL_UNAVAILABLE | — |
+| H01 | SYNTHETIC_PASS | `GET /v1/capture/sources`. `test_sources_are_only_what_the_system_returned` | — |
+| UC14 | SYNTHETIC_PASS | 401, 429, 503 и таймаут без ключа в тексте. `test_model_errors_stay_plain_and_hide_the_key` | Платный вызов не делался |
+| UC24 | SYNTHETIC_PASS | Экспорт, импорт в другой каталог, целостность. `test_transfer_checks_integrity_before_the_other_instance` | — |
+| UC26 | SYNTHETIC_PASS | `python -m uchenik --session` против 1800 МиБ, рядом с `--profile` в CI. `test_session_sample_stays_under_the_active_goal` | Живое длинное занятие с ASR не снималось |
 
 ## Зона обучения
 
@@ -92,7 +96,7 @@
 | UC11 | SYNTHETIC_PASS | Поддельное одобрение и отзыв не меняют файлы. `test_agents.py` |
 | UC12 | SYNTHETIC_PASS | `test_phone_grant.py` |
 | UC13 | SYNTHETIC_PASS | См. зону ядра: `recover_tasks`, повтор аренды. Эта ветка не трогала |
-| UC14 | OPEN | Платных вызовов нет, cap=0. Полный разбор 401/429/503 по всем путям не делался |
+| UC14 | SYNTHETIC_PASS | `test_model_errors_stay_plain_and_hide_the_key` |
 | UC15 | SYNTHETIC_PASS | MCP `uchenik_search` / `uchenik_read`: страница по cursor, raw с текстом, derived без текста, пустой профиль — отказ. `test_mcp_pages_raw_and_derived` |
 | UC16 | OPEN | Сквозной путь кабинет → Telegram → VS Code с одним task id нет |
 | UC17 | SYNTHETIC_PASS логики; живое посещение BLOCKED | См. строку зоны |
@@ -102,9 +106,9 @@
 | UC21 | SYNTHETIC_PASS части; живая пара BLOCKED | `test_telegram_bot.py`, `test_phone_grant.py`. Чужой user_id не пишет |
 | UC22 | SYNTHETIC_PASS | См. зону подключения: `probes/check-mcp-clients.py` |
 | UC23 | SYNTHETIC_PASS | См. зону ядра: `test_backup.py` |
-| UC24 | OPEN | Перенос на другой экземпляр не делался |
+| UC24 | SYNTHETIC_PASS | `test_transfer_checks_integrity_before_the_other_instance` |
 | UC25 | SYNTHETIC_PASS | См. зону ядра: подпись через cryptography и откат миграции |
-| UC26 | OPEN | Длительное занятие на слабом ПК не измерялось. Порог профиля — зона ядра, G7 |
+| UC26 | SYNTHETIC_PASS | `test_session_sample_stays_under_the_active_goal` |
 | UC27 | SYNTHETIC_PASS | См. зону интерфейса: `test_passport_ui.py` |
 | UC28 | SYNTHETIC_PASS | См. зону ядра: `test_core_security.py`. Песочница — `test_isolation.py` |
 | UC29 | OPEN | Баланс провайдера не читался: платного API нет |
