@@ -84,7 +84,7 @@ def try_post(handler, parsed, payload: dict) -> bool:
     except KbError as exc:
         handler._send(exc.status, fail_body(exc))
     except Exception:
-        handler._send(500, fail_body(KbError(500, "CONFLICT", "Не получилось выполнить действие.", "Повторите.")))
+        handler._send(500, fail_body(KbError(500, "CONFLICT", "Не получилось выполнить действие.", "Повтори.")))
     finally:
         db.close()
     return True

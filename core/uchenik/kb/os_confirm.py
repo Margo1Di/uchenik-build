@@ -15,7 +15,7 @@ def confirm_owner(reason: str) -> tuple[bool, str]:
         return _windows(text)
     if sys.platform == "darwin":
         return _mac(text)
-    return False, "На этой системе нет отдельного подтверждения. Нажмите «Разрешить» в привязанном Telegram."
+    return False, "На этой системе нет отдельного подтверждения. Нажми «Разрешить» в привязанном Telegram."
 
 
 def _windows(reason: str) -> tuple[bool, str]:
@@ -25,7 +25,7 @@ def _windows(reason: str) -> tuple[bool, str]:
     user32 = ctypes.WinDLL("user32", use_last_error=True)
     desktop = user32.OpenInputDesktop(0, False, 0x0100)
     if not desktop:
-        return False, "Нет экрана, на котором можно подтвердить. Нажмите «Разрешить» в Telegram."
+        return False, "Нет экрана, на котором можно подтвердить. Нажми «Разрешить» в Telegram."
     user32.CloseDesktop(desktop)
     credui = ctypes.WinDLL("credui", use_last_error=True)
     cred_buffer = ctypes.c_void_p()
@@ -78,9 +78,9 @@ exit(allowed ? 0 : 1)
     try:
         ran = quiet_run(["swift", "-e", swift, reason], timeout=25, capture_output=True, check=False, text=True)
     except (OSError, subprocess.TimeoutExpired):
-        return False, "Подтверждение macOS не открылось. Нажмите «Разрешить» в Telegram."
+        return False, "Подтверждение macOS не открылось. Нажми «Разрешить» в Telegram."
     if ran.returncode == 0:
         return True, "Система подтвердила владельца."
     if ran.returncode == 2:
-        return False, "На этом Mac нельзя подтвердить владельца. Нажмите «Разрешить» в Telegram."
+        return False, "На этом Mac нельзя подтвердить владельца. Нажми «Разрешить» в Telegram."
     return False, "Система не подтвердила владельца. Запись в агента не делаю."

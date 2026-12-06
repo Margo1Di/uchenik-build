@@ -97,7 +97,7 @@ def consume(db, challenge_id: str, nonce: str, digest: str, version: int) -> Non
     nonce_hash = hashlib.sha256(nonce.encode()).hexdigest()
     row = db.execute("SELECT * FROM kb_approval_grants WHERE challenge_id=?", (challenge_id,)).fetchone()
     if row is None or row["consumed"] or row["nonce_hash"] != nonce_hash or row["digest"] != digest or row["version"] != version:
-        raise KbError(403, "FORBIDDEN", "Подтверждение принимается только из окна Ученика.", "Откройте окно и подтвердите ещё раз.")
+        raise KbError(403, "FORBIDDEN", "Подтверждение принимается только из окна Ученика.", "Открой окно и подтверди ещё раз.")
     db.execute("UPDATE kb_approval_grants SET consumed=1 WHERE challenge_id=?", (challenge_id,))
 
 

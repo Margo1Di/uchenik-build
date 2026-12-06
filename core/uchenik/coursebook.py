@@ -30,10 +30,10 @@ def grant_rights(db, payload: dict, key: str, actor: str) -> dict:
     origin = _origin(str(scope.get("origin") or ""))
     effects = payload.get("effects")
     if not isinstance(effects, list) or not effects or any(item not in EFFECTS for item in effects):
-        raise KbError(400, "VALIDATION_REQUIRED", "Разрешение записано непонятно.", "Отметьте, что именно можно делать с материалом.")
+        raise KbError(400, "VALIDATION_REQUIRED", "Разрешение записано непонятно.", "Отметь, что именно можно делать с материалом.")
     purpose = str(payload.get("purpose") or "").strip()
     if not purpose:
-        raise KbError(400, "VALIDATION_REQUIRED", "Напишите, зачем нужно это разрешение.")
+        raise KbError(400, "VALIDATION_REQUIRED", "Напиши, зачем нужно это разрешение.")
 
     def work():
         public_id = str(uuid.uuid4())
@@ -83,7 +83,7 @@ def create_plan(db, payload: dict, key: str, actor: str) -> dict:
     only(payload, {"source_id", "lesson_ids", "scope_id", "context_id"})
     lesson_ids = payload.get("lesson_ids")
     if not isinstance(lesson_ids, list) or not lesson_ids or len(lesson_ids) > _SAFETY:
-        raise KbError(400, "VALIDATION_REQUIRED", "Выберите уроки списком.")
+        raise KbError(400, "VALIDATION_REQUIRED", "Выбери уроки списком.")
     if any(not isinstance(item, str) or len(item) > 200 for item in lesson_ids):
         raise KbError(400, "VALIDATION_REQUIRED", "Номер урока записан непонятно.")
 

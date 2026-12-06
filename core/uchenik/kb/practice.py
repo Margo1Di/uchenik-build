@@ -126,7 +126,7 @@ def confirm_practice(db, public_id: str, payload: dict, key: str, actor: str) ->
         try:
             ran = run_job({"batches": batches, "probe_path": str(secret), "net_probe": True})
             if not ran.get("ok"):
-                raise KbError(503, "TOOL_UNAVAILABLE", ran.get("detail") or "Исполнитель не запустился.", "Повторите проверку.")
+                raise KbError(503, "TOOL_UNAVAILABLE", ran.get("detail") or "Исполнитель не запустился.", "Повтори проверку.")
             if ran.get("isolation") != "ci_skip":
                 if ran.get("probe_exists"):
                     raise KbError(403, "FORBIDDEN", "Исполнитель увидел файл вне рабочей области. Результат не принимаю.")

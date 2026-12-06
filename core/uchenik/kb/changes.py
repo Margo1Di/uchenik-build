@@ -103,7 +103,7 @@ def prepare_add(db, payload: dict, key: str, actor: str) -> dict:
             raise KbError(422, "CONFLICT", "Добавлять можно только ожидающий пункт.")
         data = _public(row)
         data["written"] = False
-        return ok_body("Это ещё не запись. Подтвердите редакцию в окне, потом проверю на тестовом агенте.", data, entity_id=row["public_id"], version=row["version"])
+        return ok_body("Это ещё не запись. Подтверди редакцию в окне, потом проверю на тестовом агенте.", data, entity_id=row["public_id"], version=row["version"])
 
     return mutate(db, "change.add:" + str(payload.get("change_id") or ""), key, payload, work)
 
@@ -130,7 +130,7 @@ def open_challenge(db, public_id: str, payload: dict) -> dict:
         raise KbError(422, "CONFLICT", "Одобрять можно только пункт, который ещё на рассмотрении.")
     need_version(row["version"], payload.get("version"))
     if payload.get("digest") != row["digest"]:
-        raise KbError(409, "STALE_APPROVAL", "Это уже не та редакция.", "Откройте пункт заново.")
+        raise KbError(409, "STALE_APPROVAL", "Это уже не та редакция.", "Открой пункт заново.")
     nonce = secrets.token_urlsafe(24)
     approval_id = str(uuid.uuid4())
     db.execute(
@@ -145,7 +145,7 @@ def open_challenge(db, public_id: str, payload: dict) -> dict:
 
     offer_button(db, approval_id, nonce, row["digest"], row["version"], row["title"], row["target_rel"])
     return ok_body(
-        "Это ещё не одобрение. Подтвердите именно эту редакцию в окне Ученика.",
+        "Это ещё не одобрение. Подтверди именно эту редакцию в окне Ученика.",
         {
             "challenge_id": approval_id,
             "nonce": nonce,
@@ -465,7 +465,7 @@ def _destination(rel: str) -> Path:
 
 def _guard_target(rel: str) -> None:
     if _forbidden(rel):
-        raise KbError(403, "FORBIDDEN", "Глобальные инструкции не меняю.", "Выберите агента или навык, не общий файл инструкций.")
+        raise KbError(403, "FORBIDDEN", "Глобальные инструкции не меняю.", "Выбери агента или навык, не общий файл инструкций.")
 
 
 def _forbidden(rel: str) -> bool:
