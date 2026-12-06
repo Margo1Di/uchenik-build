@@ -278,9 +278,9 @@ def _expect(disk: dict, expected) -> None:
     try:
         version = int(expected)
     except (TypeError, ValueError) as exc:
-        raise VoiceConflict("Экран устарел. Обновите и повторите.") from exc
+        raise VoiceConflict("Экран устарел. Обнови и повтори.") from exc
     if version != int(disk["version"]):
-        raise VoiceConflict("Экран устарел. Обновите и повторите.")
+        raise VoiceConflict("Экран устарел. Обнови и повтори.")
 
 
 def _can_listen(disk: dict) -> tuple[bool, str]:

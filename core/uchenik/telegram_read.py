@@ -142,7 +142,7 @@ def _note(source: dict) -> str:
 
 def save_api(api_id: str, api_hash: str, *, consent: bool = False) -> dict:
     if not consent:
-        raise ValueError("Нужно ваше согласие на отдельный вход. Чужие ключи Ученик не принимает.")
+        raise ValueError("Нужно твоё согласие на отдельный вход. Чужие ключи Ученик не принимает.")
     ident = str(api_id or "").strip()
     digest = str(api_hash or "").strip()
     if not _APP_ID.fullmatch(ident) or not 0 < int(ident) < 2**31:
@@ -259,9 +259,9 @@ def snapshot_folder(folder: dict) -> dict:
         raise ValueError("Папка не указана.")
     folder_id = folder.get("id")
     if type(folder_id) is not int or folder_id <= 0:
-        raise ValueError("Выберите конкретную папку.")
+        raise ValueError("Выбери конкретную папку.")
     if folder.get("automatic"):
-        raise ValueError("У папки автоматические правила. Выберите папку, куда каналы добавлены вручную. Личные диалоги не просматриваются.")
+        raise ValueError("У папки автоматические правила. Выбери папку, куда каналы добавлены вручную. Личные диалоги не просматриваются.")
     title = str(folder.get("title") or "Папка").strip()[:160] or "Папка"
     excluded = set()
     for peer in folder.get("exclude") or []:
@@ -324,7 +324,7 @@ def _rights(raw: dict) -> dict:
     if rights["external_model"] and not rights["infer"]:
         raise ValueError("Передачу модели нужно разрешить отдельно от чтения, вместе с разбором материала.")
     if not rights["read"]:
-        raise ValueError("Сначала разрешите чтение выбранных источников. Доступ к аккаунту сам по себе этого не даёт.")
+        raise ValueError("Сначала разреши чтение выбранных источников. Доступ к аккаунту сам по себе этого не даёт.")
     return rights
 
 
@@ -335,16 +335,16 @@ def set_plan(spec: dict, *, now: datetime | None = None) -> dict:
         raise ValueError("Нужно согласие читать именно эти источники.")
     state = load()["source"]
     if not state.get("consent") or not _api_ready():
-        raise ValueError("Сначала сохраните свои данные приложения и согласие на отдельный вход.")
+        raise ValueError("Сначала сохрани свои данные приложения и согласие на отдельный вход.")
     current = 0
     if isinstance(state.get("plan"), dict):
         current = int(state["plan"].get("version") or 0)
     expected = spec.get("expected_version")
     if expected is not None and int(expected) != current:
-        raise ValueError("Список источников уже изменился. Откройте его ещё раз, ничего не прочитано.")
+        raise ValueError("Список источников уже изменился. Открой его ещё раз, ничего не прочитано.")
     mode = spec.get("mode")
     if mode not in {"once", "regular"}:
-        raise ValueError("Выберите разовое чтение или только новые сообщения.")
+        raise ValueError("Выбери разовое чтение или только новые сообщения.")
     rights = _rights(spec.get("rights") or {})
     moment = _now(now)
     start = _parse_time(spec.get("start_utc")) or datetime.fromisoformat(_EPOCH)
@@ -377,7 +377,7 @@ def set_plan(spec: dict, *, now: datetime | None = None) -> dict:
             if key in seen:
                 previous = next(item for item in sources if item["id"] == channel["id"] and item["kind"] == "broadcast")
                 if previous["title"] != channel["title"]:
-                    raise ValueError("Данные одного канала в папках расходятся. Обновите выбор.")
+                    raise ValueError("Данные одного канала в папках расходятся. Обнови выбор.")
                 continue
             seen.add(key)
             sources.append(channel)
@@ -397,7 +397,7 @@ def set_plan(spec: dict, *, now: datetime | None = None) -> dict:
         seen.add(key)
         sources.append(ready)
     if not sources:
-        raise ValueError("Выберите хотя бы один учебный канал или разрешённую группу. Все подписки сами не включаются.")
+        raise ValueError("Выбери хотя бы один учебный канал или разрешённую группу. Все подписки сами не включаются.")
 
     def mutate(data: dict) -> None:
         data["source"]["rights"] = rights
@@ -421,7 +421,7 @@ def rescan_folder(folder: dict) -> dict:
     snap = snapshot_folder(folder)
     plan = load()["source"].get("plan")
     if not isinstance(plan, dict):
-        raise ValueError("Сначала сохраните выбор папки.")
+        raise ValueError("Сначала сохрани выбор папки.")
     stored = next((item for item in plan.get("folders") or [] if item.get("id") == snap["id"]), None)
     if stored is None:
         raise ValueError("Эта папка не была выбрана. История не читалась.")
@@ -794,7 +794,7 @@ def pull(db, client, *, now: datetime | None = None) -> dict:
             "forbidden": "Чтение не разрешено.",
             "flood_wait": "Telegram просит подождать. Ученик не обходит эту паузу.",
             "authorization_required": "Вход нужно повторить. Чтение остановлено.",
-            "no_plan": "Сначала выберите учебный канал.",
+            "no_plan": "Сначала выбери учебный канал.",
         }[collected["reason"]]
         finish_task(db, task_id, "failed", summary, "Живой вход не подменяется.")
         db.commit()
@@ -833,12 +833,12 @@ def _queue_study(db, mode: str, origin: str, title: str) -> dict:
         sources = [item for item in plan.get("sources") or [] if item.get("kind") == "broadcast"]
     task_id = new_task(db, "telegram", title)
     if not sources:
-        summary = "Сначала выберите учебный канал в окне. Все подписки сами не включаются."
+        summary = "Сначала выбери учебный канал в окне. Все подписки сами не включаются."
         finish_task(db, task_id, "failed", summary, f"Откуда: {origin}. Живое чтение не запускалось.")
         db.commit()
         return {"task_id": task_id, "status": "failed", "summary": summary, "model_called": False}
     if plan.get("mode") != mode:
-        summary = "Команда не совпала с сохранённым режимом. Измените его в окне. Ничего не прочитано."
+        summary = "Команда не совпала с сохранённым режимом. Измени его в окне. Ничего не прочитано."
         finish_task(db, task_id, "failed", summary, f"Откуда: {origin}.")
         db.commit()
         return {"task_id": task_id, "status": "failed", "summary": summary, "model_called": False}

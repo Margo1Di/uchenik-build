@@ -48,7 +48,7 @@ PROPOSAL_LABEL = {
 
 SIGNIFICANCE_LABEL = {
     "educational": "для учёбы",
-    "personal": "ваша пометка",
+    "personal": "твоя пометка",
     "practical": "для дела",
     "prospective": "пока без применения",
     "cross": "связано с другим",
@@ -67,21 +67,21 @@ def digest(payload: dict) -> str:
 def require_key(key: str) -> str:
     found = (key or "").strip()
     if not _UUID.match(found):
-        raise KbError(400, "VALIDATION_REQUIRED", "Нужен ключ повтора запроса.", "Повторите действие из окна.")
+        raise KbError(400, "VALIDATION_REQUIRED", "Нужен ключ повтора запроса.", "Повтори действие из окна.")
     return found
 
 
 def only(payload: dict, allowed: set[str]) -> None:
     extra = sorted(set(payload) - allowed)
     if extra:
-        raise KbError(400, "VALIDATION_REQUIRED", "В запросе есть лишнее поле.", "Уберите лишнее и повторите.")
+        raise KbError(400, "VALIDATION_REQUIRED", "В запросе есть лишнее поле.", "Убери лишнее и повтори.")
 
 
 def need_version(actual: int, expected) -> None:
     if not isinstance(expected, int) or isinstance(expected, bool) or expected < 1:
-        raise KbError(400, "VALIDATION_REQUIRED", "Нужна версия записи.", "Откройте запись заново.")
+        raise KbError(400, "VALIDATION_REQUIRED", "Нужна версия записи.", "Открой запись заново.")
     if actual != expected:
-        raise KbError(409, "CONFLICT", "Запись уже изменилась. Откройте её заново.", "Обновите страницу.")
+        raise KbError(409, "CONFLICT", "Запись уже изменилась. Открой её заново.", "Обнови страницу.")
 
 
 def later(minutes: int) -> str:
@@ -122,7 +122,7 @@ def mutate(db, operation: str, key: str, payload: dict, work):
         if row:
             if row["payload_sha"] != payload_sha:
                 db.rollback()
-                raise KbError(409, "CONFLICT", "Этот повтор уже относится к другому запросу.", "Начните действие заново.")
+                raise KbError(409, "CONFLICT", "Этот повтор уже относится к другому запросу.", "Начни действие заново.")
             db.rollback()
             return json.loads(row["response_json"])
         body = work()
@@ -140,4 +140,4 @@ def mutate(db, operation: str, key: str, payload: dict, work):
 
 def human_only(actor: str) -> None:
     if actor != "human":
-        raise KbError(403, "FORBIDDEN", "Это решение может принять только человек в окне Ученика.", "Откройте окно Ученика.")
+        raise KbError(403, "FORBIDDEN", "Это решение может принять только человек в окне Ученика.", "Открой окно Ученика.")

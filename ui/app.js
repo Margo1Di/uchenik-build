@@ -1,4 +1,4 @@
-const pages = ["home", "learning", "chat", "knowledge", "notes", "skills", "development", "connect", "telegram", "settings", "activity"];
+const pages = ["home", "learning", "outcome", "chat", "knowledge", "notes", "skills", "development", "connect", "telegram", "settings", "activity"];
 
 const trail = ["home", "learning", "chat", "knowledge", "notes", "skills", "development", "settings"];
 let currentPage = "home";
@@ -24,6 +24,7 @@ function show(name) {
   if (currentPage === "home") loadContinue().catch((error) => banner(explain(error)));
   if (currentPage === "learning") loadDocuments().catch((error) => banner(explain(error)));
   if (currentPage === "notes") loadNotes().catch((error) => banner(explain(error)));
+  if (currentPage === "outcome") loadOutcome().catch((error) => banner(explain(error)));
   if (currentPage === "learning") {
     loadCapture().catch((error) => banner(explain(error)));
     loadProgram().catch((error) => banner(explain(error)));
@@ -140,7 +141,7 @@ document.getElementById("open-course").onclick = async () => {
   }
 };
 document.getElementById("read-course").onclick = async () => {
-  status("Читаю открытый курс: уроки и материалы. Окно браузера не закрывайте.");
+  status("Читаю открытый курс: уроки и материалы. Окно браузера не закрывай.");
   try {
     const result = await api("/v1/browser/course", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
     status(result.summary || "Курс прочитан.");
@@ -767,11 +768,180 @@ async function loadTasks() {
     <article class="item">
       <div class="grow">
         <h3>${escapeHtml(task.summary)}</h3>
-        <small>${escapeHtml(formatStatus(task.status))} · ${escapeHtml(formatWhen(task.updated_utc))}</small>
-        <p>${escapeHtml(task.detail || "")}</p>
+        <small>${escapeHtml(formatStatus(task.status))} · ${escapeHtml(task.intent || "")} · ${escapeHtml(formatWhen(task.updated_utc))}</small>
+        <p>${escapeHtml(task.detail || "Подробностей нет.")}</p>
+        <small>Задача ${escapeHtml(task.id || "")}</small>
       </div>
+      <button class="btn" type="button" data-task-open="${escapeHtml(task.id || "")}">Открыть</button>
+      <button class="btn" type="button" data-task-cancel="${escapeHtml(task.id || "")}">Отменить</button>
+    </article>`).join("");
+  box.querySelectorAll("[data-task-open]").forEach((button) => {
+    button.onclick = async () => {
+      const id = button.dataset.taskOpen;
+      try {
+        const one = await api("/v1/tasks/" + encodeURIComponent(id));
+        const task = one.data || one.task || one;
+        button.closest("article").querySelector("p").textContent = task.detail || task.summary || "Состояние прочитано.";
+      } catch (error) {
+        const known = (data.tasks || []).find((item) => item.id === id);
+        button.closest("article").querySelector("p").textContent = known
+          ? (known.detail || known.summary) + " Отдельная карточка задачи ядро не отдало: " + error.message
+          : error.message;
+      }
+    };
+  });
+  box.querySelectorAll("[data-task-cancel]").forEach((button) => {
+    button.onclick = async () => {
+      const id = button.dataset.taskCancel;
+      try {
+        const result = await api("/v1/tasks/" + encodeURIComponent(id) + "/cancel", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "Idempotency-Key": newKey() },
+          body: JSON.stringify({ expected_version: 1 }),
+        });
+        button.closest("article").querySelector("p").textContent = result.summary || "Отмена запрошена.";
+      } catch (error) {
+        button.closest("article").querySelector("p").textContent = error.message;
+      }
+    };
+  });
+}
+
+let outcomePick = null;
+let outcomeApproval = null;
+
+function outcomeRows(host, items, action) {
+  if (!items || !items.length) {
+    host.innerHTML = `<p class="muted">Пока пусто.</p>`;
+    return;
+  }
+  host.innerHTML = items.map((item) => `
+    <article class="item">
+      <div class="grow">
+        <h3>${escapeHtml(item.title || item.lesson || "Пункт")}</h3>
+        <small>${escapeHtml(item.status || "")}${item.target ? " · " + escapeHtml(item.target) : ""}</small>
+      </div>
+      ${item.id && item.version ? `<button class="btn" type="button" data-change="${escapeHtml(item.id)}" data-version="${item.version}" data-act="${action}">${action === "add" ? "Добавить" : "Создать"}</button>
+      <button class="btn" type="button" data-change="${escapeHtml(item.id)}" data-version="${item.version}" data-act="dismiss">Отмести</button>` : ""}
     </article>`).join("");
 }
+
+function showOutcomeDetail(item, note) {
+  outcomePick = item;
+  const box = document.getElementById("outcome-detail");
+  box.hidden = false;
+  document.getElementById("outcome-title").textContent = item.title || "Правка";
+  const digest = item.digest || "";
+  document.getElementById("outcome-sha").textContent = digest
+    ? "sha256 " + digest + (item.base_sha ? " · было " + item.base_sha : "") + (item.after_sha ? " · станет " + item.after_sha : "")
+    : "Сверки пока нет.";
+  document.getElementById("outcome-diff").textContent = item.diff || "Текста правки нет.";
+  document.getElementById("outcome-detail-status").textContent = note || "Файл ещё не записан.";
+}
+
+async function postOutcome(path, body) {
+  return api(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "Idempotency-Key": newKey() },
+    body: JSON.stringify(body),
+  });
+}
+
+async function loadOutcome() {
+  const statusBox = document.getElementById("outcome-status");
+  statusBox.textContent = "Собираю итог…";
+  document.getElementById("outcome-detail").hidden = true;
+  outcomePick = null;
+  outcomeApproval = null;
+  try {
+    const data = await api("/v1/learning/outcome");
+    const body = data.data || {};
+    outcomeRows(document.getElementById("outcome-studied"), (body.studied || []).map((item) => ({ title: item.title, status: item.status, lesson: item.lesson })), "");
+    outcomeRows(document.getElementById("outcome-give"), body.give || [], "add");
+    outcomeRows(document.getElementById("outcome-missing"), body.missing || [], "create");
+    const locked = body.instructions || [];
+    document.getElementById("outcome-locked").innerHTML = locked.length
+      ? locked.map((item) => `<article class="item"><div class="grow"><h3>${escapeHtml(item.title || item.path || "Инструкция")}</h3><small>Только чтение. Этот файл я не меняю.</small></div></article>`).join("")
+      : `<p class="muted">Глобальные инструкции в этом ответе не перечислены. Сам я их не меняю.</p>`;
+    statusBox.textContent = data.summary || (body.written ? "Список что-то записал. Этого быть не должно." : "Список ничего не записал.");
+  } catch (error) {
+    outcomeRows(document.getElementById("outcome-studied"), [], "");
+    outcomeRows(document.getElementById("outcome-give"), [], "add");
+    outcomeRows(document.getElementById("outcome-missing"), [], "create");
+    document.getElementById("outcome-locked").innerHTML = "";
+    statusBox.textContent = error.message || "Итог обучения ядро не отдало.";
+  }
+}
+
+document.getElementById("outcome").addEventListener("click", async (event) => {
+  const button = event.target.closest("[data-act]");
+  if (!button) return;
+  const statusBox = document.getElementById("outcome-status");
+  const body = { change_id: button.dataset.change, expected_version: Number(button.dataset.version) };
+  const act = button.dataset.act;
+  const path = act === "dismiss" ? "/v1/learning/dismiss" : act === "create" ? "/v1/learning/create" : "/v1/learning/add";
+  statusBox.textContent = "Жду ответ ядра…";
+  try {
+    const result = await postOutcome(path, body);
+    const item = result.data || {};
+    if (act === "dismiss") {
+      statusBox.textContent = result.summary || "Отместено. Файлы не менялись.";
+      loadOutcome();
+      return;
+    }
+    showOutcomeDetail(item, result.summary || "Правка показана. Файл не записан.");
+    statusBox.textContent = result.summary || "Правка показана.";
+  } catch (error) {
+    statusBox.textContent = error.message;
+  }
+});
+
+document.getElementById("outcome-telegram").onclick = async () => {
+  const box = document.getElementById("outcome-detail-status");
+  if (!outcomePick || !outcomePick.digest) {
+    box.textContent = "Сначала открой правку кнопкой «Добавить» или «Создать».";
+    return;
+  }
+  try {
+    const result = await postOutcome("/v1/human-approval/challenge", {
+      proposal_id: outcomePick.id,
+      version: outcomePick.version,
+      digest: outcomePick.digest,
+    });
+    outcomeApproval = result.data || result;
+    box.textContent = "Запрос ушёл в привязанный Telegram. Подтверди там. Из этого окна файл не пишется.";
+  } catch (error) {
+    box.textContent = error.message;
+  }
+};
+
+document.getElementById("outcome-apply").onclick = async () => {
+  const box = document.getElementById("outcome-detail-status");
+  if (!outcomePick) return;
+  try {
+    const result = await postOutcome("/v1/changes/" + encodeURIComponent(outcomePick.id) + "/apply", {
+      expected_version: outcomePick.version,
+      approval_id: outcomeApproval && outcomeApproval.challenge_id,
+    });
+    box.textContent = result.summary || "Ядро ответило.";
+  } catch (error) {
+    box.textContent = error.message;
+  }
+};
+
+document.getElementById("outcome-rollback").onclick = async () => {
+  const box = document.getElementById("outcome-detail-status");
+  if (!outcomePick) return;
+  try {
+    const result = await postOutcome("/v1/change-executions/" + encodeURIComponent(outcomePick.id) + "/rollback", {
+      expected_version: outcomePick.version,
+      approval_ref: outcomeApproval && outcomeApproval.challenge_id,
+    });
+    box.textContent = result.summary || "Откат запрошен.";
+  } catch (error) {
+    box.textContent = error.message;
+  }
+};
 
 const MONTHS = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
 const STATUS = {
@@ -779,7 +949,7 @@ const STATUS = {
   failed: "не вышло",
   running: "идёт",
   queued: "в очереди",
-  waiting_user: "ждёт вас",
+  waiting_user: "ждёт тебя",
   blocked: "нужен инструмент",
   cancelled: "отменено",
 };
@@ -872,7 +1042,7 @@ function articleDetail(item) {
     <div class="section"><h2>Связи</h2><div class="row">${links}</div></div>
     <div class="section"><h2>Пять уровней</h2><p>${levels.map(escapeHtml).join("<br>")}</p></div>
     <form class="stack section" id="revise-form">
-      <label>Уточнить эту запись<br><textarea class="field full" id="revise-text" rows="3" placeholder="Как вы это понимаете"></textarea></label>
+      <label>Уточнить эту запись<br><textarea class="field full" id="revise-text" rows="3" placeholder="Как ты это понимаешь"></textarea></label>
       <button class="btn primary" type="submit">Сохранить уточнение</button>
       <small>Текст материала останется. Уточнение — отдельная версия.</small>
     </form>
@@ -1093,7 +1263,7 @@ function practiceResult(item) {
     <button class="btn" type="button" id="start-compare">Сравнить с навыком и без</button>
     <div id="compare-box"></div>
     <form id="repeat-form" class="stack">
-      <p>Если исправили карточку, повторите все проверки. Источник не дописывается.</p>
+      <p>Если исправили карточку, повтори все проверки. Источник не дописывается.</p>
       <input class="field" id="fix-id" placeholder="Буква карточки" aria-label="Буква карточки">
       <input class="field" id="fix-title" placeholder="Новый заголовок" aria-label="Новый заголовок">
       <input class="field" id="fix-thesis" placeholder="Один тезис" aria-label="Один тезис">
@@ -1456,7 +1626,7 @@ function showFix(result) {
   const alternatives = result.alternatives || [];
   box.hidden = false;
   box.innerHTML = `
-    <p>Если имелось в виду другое, поправьте текст.</p>
+    <p>Если имелось в виду другое, поправь текст.</p>
     <textarea class="field full" id="fix-body" aria-label="Что сохранить"></textarea>
     <div class="row">
       <button class="btn primary" type="button" id="fix-yes">Да, это</button>
@@ -1556,7 +1726,7 @@ async function openMic(session) {
   if (!voiceState) await loadVoice();
   if (session !== voiceSession) return;
   if (voiceState && !voiceState.can_listen) {
-    voiceNote(voiceState.note || "Сейчас я не слушаю. Напишите текстом.");
+    voiceNote(voiceState.note || "Сейчас я не слушаю. Напиши текстом.");
     return;
   }
   if (voiceState && !voiceState.model_ready) {
@@ -1566,7 +1736,7 @@ async function openMic(session) {
   try {
     stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
   } catch (error) {
-    voiceNote("Нет доступа к микрофону. Разрешите его в системе или напишите текстом.");
+    voiceNote("Нет доступа к микрофону. Разреши его в системе или напиши текстом.");
     return;
   }
   if (session !== voiceSession) {
@@ -1582,7 +1752,7 @@ async function openMic(session) {
   }
   if (session !== voiceSession || (voiceState && !voiceState.can_listen)) {
     stream.getTracks().forEach((track) => track.stop());
-    if (voiceState && !voiceState.can_listen) voiceNote(voiceState.note || "Сейчас я не слушаю. Напишите текстом.");
+    if (voiceState && !voiceState.can_listen) voiceNote(voiceState.note || "Сейчас я не слушаю. Напиши текстом.");
     return;
   }
   const ctx = new AudioContext();
@@ -2410,6 +2580,35 @@ document.getElementById("kurs-pause").onclick = async () => {
 document.querySelectorAll("[data-example]").forEach((button) => {
   button.onclick = () => ask(button.dataset.example).catch((error) => voiceNote(error.message));
 });
+
+const deviceCheck = document.getElementById("device-check");
+if (deviceCheck) {
+  deviceCheck.onclick = async () => {
+    const box = document.getElementById("settings-status");
+    try {
+      const health = await api("/health");
+      box.textContent = "Устройство отвечает: " + (health.name || "Ученик") + ", версия " + (health.version || "неизвестна") + ".";
+    } catch (error) {
+      box.textContent = error.message;
+    }
+  };
+}
+const notifyCheck = document.getElementById("notify-check");
+if (notifyCheck) {
+  notifyCheck.onclick = async () => {
+    const box = document.getElementById("settings-status");
+    try {
+      const result = await api("/v1/notifications/test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Idempotency-Key": newKey() },
+        body: JSON.stringify({ channel: "window" }),
+      });
+      box.textContent = result.summary || "Уведомление проверено.";
+    } catch (error) {
+      box.textContent = error.message;
+    }
+  };
+}
 
 const mindCheck = document.getElementById("mind-check");
 if (mindCheck) {

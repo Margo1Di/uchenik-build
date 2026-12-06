@@ -30,7 +30,7 @@ def queue_practice(db, payload: dict, key: str, actor: str) -> dict:
     if payload.get("scope_id") not in (None, "", "local"):
         raise KbError(403, "FORBIDDEN", "Проверка идёт только в отдельной папке на этом компьютере.")
     if payload.get("input_refs") not in (None, [], ()):
-        raise KbError(400, "SOURCE_FORBIDDEN", "Путь к файлу сюда передать нельзя.", "Вставьте карточки текстом в окно.")
+        raise KbError(400, "SOURCE_FORBIDDEN", "Путь к файлу сюда передать нельзя.", "Вставь карточки текстом в окно.")
     if actor not in {"human", "machine"}:
         raise KbError(403, "FORBIDDEN", "Непонятно, кто просит проверку.")
 
@@ -45,13 +45,13 @@ def queue_practice(db, payload: dict, key: str, actor: str) -> dict:
             raise KbError(
                 400,
                 "VALIDATION_REQUIRED",
-                "В материале нет карточек для этой проверки, и вы их не прислали. Я не придумаю примеры.",
-                "Пришлите карточки или откройте урок с таблицей.",
+                "В материале нет карточек для этой проверки, и ты их не прислал. Я не придумаю примеры.",
+                "Пришли карточки или открой урок с таблицей.",
             )
         nonce = secrets.token_urlsafe(24)
         public_id = str(uuid.uuid4())
         exercise = _exercise(row["title"], bool(correction))
-        task_id = add_task(db, "practice", "Проверка ждёт вашего подтверждения.", "waiting_user", exercise)
+        task_id = add_task(db, "practice", "Проверка ждёт твоего подтверждения.", "waiting_user", exercise)
         stamp = now()
         db.execute(
             """
@@ -79,7 +79,7 @@ def queue_practice(db, payload: dict, key: str, actor: str) -> dict:
         data["confirmation"] = nonce
         data["cards"] = cards
         return ok_body(
-            "Проверка ещё не начата. Подтвердите, если можно сделать её на этом компьютере.",
+            "Проверка ещё не начата. Подтверди, если можно сделать её на этом компьютере.",
             data,
             entity_id=public_id,
             task_id=task_id,
@@ -102,12 +102,12 @@ def confirm_practice(db, public_id: str, payload: dict, key: str, actor: str) ->
         row = _practice(db, public_id)
         need_version(row["version"], payload.get("expected_version"))
         if row["status"] != "waiting_user":
-            raise KbError(422, "CONFLICT", "Эту проверку уже нельзя запустить ещё раз.", "Откройте результат или начните новую.")
+            raise KbError(422, "CONFLICT", "Эту проверку уже нельзя запустить ещё раз.", "Открой результат или начни новую.")
         nonce = payload.get("nonce")
         if not isinstance(nonce, str) or hashlib.sha256(nonce.encode()).hexdigest() != row["nonce_hash"]:
-            raise KbError(403, "FORBIDDEN", "Подтверждение не подошло.", "Откройте проверку заново.")
+            raise KbError(403, "FORBIDDEN", "Подтверждение не подошло.", "Открой проверку заново.")
         if expired(row["expires_utc"]):
-            raise KbError(409, "STALE_APPROVAL", "Время подтверждения вышло.", "Начните проверку заново.")
+            raise KbError(409, "STALE_APPROVAL", "Время подтверждения вышло.", "Начни проверку заново.")
         cards = json.loads(row["cards_json"])
         correction = json.loads(row["correction_json"]) if row["correction_json"] else None
         competency = _competency_by_pk(db, row["competency_id"])
@@ -184,7 +184,7 @@ def cancel_practice(db, public_id: str, payload: dict, key: str) -> dict:
         row = _practice(db, public_id)
         need_version(row["version"], payload.get("expected_version"))
         if row["status"] != "waiting_user":
-            raise KbError(422, "CONFLICT", "Эту проверку уже нельзя отменить.", "Откройте её состояние.")
+            raise KbError(422, "CONFLICT", "Эту проверку уже нельзя отменить.", "Открой её состояние.")
         version = row["version"] + 1
         db.execute(
             "UPDATE kb_practice SET status='cancelled', nonce_hash=NULL, version=?, summary=?, updated_utc=? WHERE id=?",
@@ -290,7 +290,7 @@ def _cards(db, row, given) -> list[dict]:
             raise KbError(400, "VALIDATION_REQUIRED", "Карточка должна быть записью, не командой.")
         extra = set(item) & _FORBIDDEN
         if extra:
-            raise KbError(400, "SOURCE_FORBIDDEN", "В карточке есть команда. Я её не выполняю.", "Оставьте только поля карточки.")
+            raise KbError(400, "SOURCE_FORBIDDEN", "В карточке есть команда. Я её не выполняю.", "Оставь только поля карточки.")
         theses = item.get("theses")
         if theses is None and item.get("thesis") is not None:
             theses, count = _thesis_cell(str(item.get("thesis")))
@@ -323,7 +323,7 @@ def _correction(value):
     if not isinstance(value, dict):
         raise KbError(400, "VALIDATION_REQUIRED", "Исправление записано непонятно.")
     if set(value) & ({"source", "источник"} | _FORBIDDEN):
-        raise KbError(400, "SOURCE_FORBIDDEN", "Источник не заполняется по догадке.", "Исправьте заголовок или тезис, источник не дописывайте.")
+        raise KbError(400, "SOURCE_FORBIDDEN", "Источник не заполняется по догадке.", "Исправь заголовок или тезис, источник не дописывай.")
     only(value, {"id", "title", "theses"})
     theses = value.get("theses")
     if not isinstance(theses, list) or not theses:
@@ -410,7 +410,7 @@ def _competency(db, public_id: str):
 
 def _budget(value) -> None:
     if value not in (None, "", "0", "local"):
-        raise KbError(429, "BUDGET_REQUIRED", "Платный запуск не разрешён. Локальная проверка возможна без бюджета.", "Оставьте проверку на этом компьютере.")
+        raise KbError(429, "BUDGET_REQUIRED", "Платный запуск не разрешён. Локальная проверка возможна без бюджета.", "Оставь проверку на этом компьютере.")
 
 
 def _context(value) -> str | None:

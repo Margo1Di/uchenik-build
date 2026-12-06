@@ -16,13 +16,13 @@ from uchenik.store import connect, now
 def grant_path(raw_path: str) -> dict:
     path = Path(raw_path).expanduser()
     if path.is_symlink() or not path.is_dir():
-        return {"status": "failed", "summary": "Выберите существующую папку в диалоге."}
+        return {"status": "failed", "summary": "Выбери существующую папку в диалоге."}
     try:
         resolved = path.resolve()
     except OSError:
-        return {"status": "failed", "summary": "Выберите существующую папку в диалоге."}
+        return {"status": "failed", "summary": "Выбери существующую папку в диалоге."}
     if resolved.is_symlink() or not resolved.is_dir():
-        return {"status": "failed", "summary": "Выберите существующую папку в диалоге."}
+        return {"status": "failed", "summary": "Выбери существующую папку в диалоге."}
     grant_id = str(uuid.uuid4())
     db = connect()
     try:

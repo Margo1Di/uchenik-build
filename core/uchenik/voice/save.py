@@ -156,7 +156,7 @@ def correct(db: sqlite3.Connection, saved_id: str, *, body: str = "", confirm: b
         return _done(summary, row["id"], row["body"], needs_choice=False, alternatives=[], relation=row["relation"])
     text = " ".join(body.split())
     if not text:
-        raise VoiceError("Напишите, что сохранить.")
+        raise VoiceError("Напиши, что сохранить.")
     text = text[:32000]
     digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
     tags = _tags("selection", "Поправка")
@@ -192,7 +192,7 @@ def latest_pending(db: sqlite3.Connection) -> dict | None:
     return {
         "saved_id": row["id"],
         "preview": row["body"][:4000],
-        "summary": "Я сохранил отметку. Если имелось в виду другое — поправьте.",
+        "summary": "Я сохранил отметку. Если имелось в виду другое — поправь.",
         "alternatives": _alts_from_json(row["candidates"], row["body"]),
         "created_utc": row["created_utc"],
     }
@@ -379,7 +379,7 @@ def _summary(kind: str, body: str, tags: list[str], ambiguous: bool, relation: s
     shown = " ".join(tags)
     if ambiguous:
         name = KIND_NAMED.get(kind, "запись")
-        return f"Я сохранил отметку. Похоже, это {name}: «{preview(body)}». Если имелось в виду другое — поправьте."
+        return f"Я сохранил отметку. Похоже, это {name}: «{preview(body)}». Если имелось в виду другое — поправь."
     if relation == "revision":
         return f"Это дополнение. Сохранил новой записью и оставил прежнюю. Теги: {shown}."
     if relation == "alongside":
@@ -469,7 +469,7 @@ def _done(summary: str, saved_id: str, body: str, *, needs_choice: bool, alterna
 
 
 def _ignored() -> dict:
-    summary = "Это не ваша просьба, я её не выполняю."
+    summary = "Это не твоя просьба, я её не выполняю."
     return {
         "status": "ignored",
         "model_called": False,

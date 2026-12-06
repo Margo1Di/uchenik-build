@@ -27,11 +27,12 @@ SYNONYMS = {
 
 DOMAIN = ("источник", "карточк", "тезис", "гипотез", "провер", "заголовок", "публикац")
 
+# Слова из текста урока, не обращение к ученику.
 _STOP = {
     "это", "как", "что", "или", "если", "уже", "ещё", "еще", "только", "нужно", "можно",
     "нельзя", "после", "перед", "между", "который", "которая", "которые", "этого", "этой",
     "будет", "быть", "при", "для", "про", "над", "под", "все", "всё", "ваш", "ваша",
-    "вашей", "вашу", "есть", "нет", "она", "они", "его", "её", "нее", "него",
+    "вашей", "вашу", "твой", "твоя", "твоей", "твою", "есть", "нет", "она", "они", "его", "её", "нее", "него",
 }
 
 
@@ -76,7 +77,7 @@ def list_articles(db, query: str, kind: str, origin: str, limit: int, cursor: st
     kind = (kind or "").strip()
     origin = (origin or "").strip()
     if kind and kind not in {"method", "principle", "concept", "note"}:
-        raise KbError(400, "VALIDATION_REQUIRED", "Такого фильтра нет.", "Выберите фильтр из списка.")
+        raise KbError(400, "VALIDATION_REQUIRED", "Такого фильтра нет.", "Выбери фильтр из списка.")
     rows = _match_rows(db, query)
     items = []
     for row in rows:
@@ -110,7 +111,7 @@ def read_article(db, public_id: str, version: int | None = None) -> dict:
     links = _links(db, row["id"])
     versions = [{"version": 1, "label": "как в материале"}]
     versions.extend(
-        {"version": item["version"], "label": "ваше уточнение"}
+        {"version": item["version"], "label": "твоё уточнение"}
         for item in db.execute(
             "SELECT version FROM kb_revisions WHERE article_id=? ORDER BY version",
             (row["id"],),
@@ -175,9 +176,9 @@ def revise(db, public_id: str, payload: dict, key: str) -> dict:
         need_version(row["version"], payload.get("expected_version"))
         body = payload.get("body")
         if not isinstance(body, str) or not body.strip():
-            raise KbError(400, "VALIDATION_REQUIRED", "Напишите, что уточнить.", "Добавьте текст уточнения.")
+            raise KbError(400, "VALIDATION_REQUIRED", "Напиши, что уточнить.", "Добавь текст уточнения.")
         if len(body) > 32000:
-            raise KbError(400, "VALIDATION_REQUIRED", "Уточнение слишком длинное.", "Сократите текст.")
+            raise KbError(400, "VALIDATION_REQUIRED", "Уточнение слишком длинное.", "Сократи текст.")
         version = row["version"] + 1
         stamp = now()
         db.execute(
@@ -216,7 +217,7 @@ def prepare_delete(db, public_id: str, payload: dict, key: str) -> dict:
             400,
             "VALIDATION_REQUIRED",
             f"Убрать из энциклопедии запись «{row['title']}»? Исходный материал останется.",
-            "Подтвердите удаление.",
+            "Подтверди удаление.",
             {"confirmation": nonce, "id": public_id, "title": row["title"]},
         )
     return _delete(db, public_id, payload, key)
@@ -227,7 +228,7 @@ def _delete(db, public_id: str, payload: dict, key: str) -> dict:
         row = _active(db, public_id)
         need_version(row["version"], payload.get("expected_version"))
         if not row["delete_nonce"] or payload.get("confirmation") != row["delete_nonce"]:
-            raise KbError(400, "VALIDATION_REQUIRED", "Подтверждение устарело.", "Запросите удаление ещё раз.")
+            raise KbError(400, "VALIDATION_REQUIRED", "Подтверждение устарело.", "Запроси удаление ещё раз.")
         stamp = now()
         db.execute(
             "UPDATE kb_articles SET status='deleted', version=?, delete_nonce=NULL, updated_utc=? WHERE id=?",
@@ -429,7 +430,7 @@ def _significance(kind: str, origin: str, body: str) -> list[str]:
 
 def _uncertainty(kind: str, origin: str, body: str) -> str:
     if origin == "note":
-        return "Ваша пометка. Это не вывод программы и не оценка."
+        return "Твоя пометка. Это не вывод программы и не оценка."
     if kind == "observation" or "не объясн" in body.lower():
         return "Наблюдение из текста. Метод из него не выведен."
     if kind == "unfinished":
@@ -627,13 +628,13 @@ def _bind_sources(db, row, payload: dict) -> None:
         return
     refs = payload.get("source_refs")
     if not isinstance(refs, list) or not refs or len(refs) > 20:
-        raise KbError(400, "VALIDATION_REQUIRED", "Привязка должна быть списком записей.", "Выберите запись из списка.")
+        raise KbError(400, "VALIDATION_REQUIRED", "Привязка должна быть списком записей.", "Выбери запись из списка.")
     for ref in refs:
         if not isinstance(ref, str) or not ref.strip():
-            raise KbError(400, "VALIDATION_REQUIRED", "Не понял, к чему привязать.", "Выберите запись из списка.")
+            raise KbError(400, "VALIDATION_REQUIRED", "Не понял, к чему привязать.", "Выбери запись из списка.")
         other = _active(db, ref.strip())
         if other["id"] == row["id"]:
-            raise KbError(400, "VALIDATION_REQUIRED", "Заметку нельзя привязать к самой себе.", "Выберите другую запись.")
+            raise KbError(400, "VALIDATION_REQUIRED", "Заметку нельзя привязать к самой себе.", "Выбери другую запись.")
         db.execute(
             "INSERT OR IGNORE INTO kb_links(from_id, to_id, kind, reason) VALUES (?,?,?,?)",
             (row["id"], other["id"], "related", "привязка заметки"),
@@ -652,7 +653,7 @@ def _active(db, public_id: str):
 def _span(db, row) -> str:
     body = db.execute("SELECT body FROM documents WHERE id=?", (row["document_id"],)).fetchone()
     if not body:
-        raise KbError(404, "NOT_FOUND", "Исходный материал уже недоступен.", "Откройте список.")
+        raise KbError(404, "NOT_FOUND", "Исходный материал уже недоступен.", "Открой список.")
     return body["body"][row["span_start"] : row["span_end"]]
 
 
@@ -664,8 +665,8 @@ def _version_text(db, row, source: str, version: int | None):
         (row["id"], version),
     ).fetchone()
     if not found:
-        raise KbError(404, "NOT_FOUND", "Такой версии нет.", "Откройте список версий.")
-    return found["body"], found["version"], "ваше уточнение"
+        raise KbError(404, "NOT_FOUND", "Такой версии нет.", "Открой список версий.")
+    return found["body"], found["version"], "твоё уточнение"
 
 
 def _links(db, article_id: int) -> list[dict]:
@@ -724,7 +725,7 @@ def _cursor(value: str | None) -> int:
     try:
         number = int(value)
     except ValueError as exc:
-        raise KbError(400, "VALIDATION_REQUIRED", "Страница списка устарела.", "Откройте список сначала.") from exc
+        raise KbError(400, "VALIDATION_REQUIRED", "Страница списка устарела.", "Открой список сначала.") from exc
     if number < 0:
         raise KbError(400, "VALIDATION_REQUIRED", "Страница списка устарела.")
     return number

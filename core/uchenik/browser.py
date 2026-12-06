@@ -131,7 +131,7 @@ def open_course(url: str) -> dict:
     )
     return {
         "status": "completed",
-        "summary": f"Открыто окно {label}. Войдите сами и откройте программу курса: пароль Ученик не видит и не сохраняет. Затем нажмите «Прочитать курс».",
+        "summary": f"Открыто окно {label}. Войди сам и открой программу курса: пароль Ученик не видит и не сохраняет. Затем нажми «Прочитать курс».",
         "browser": label,
     }
 
@@ -140,7 +140,7 @@ def read_open_page(port: int = PORT) -> dict:
     try:
         page = _page_list(port)[0]
     except (OSError, IndexError):
-        return {"status": "failed", "summary": "Окно курса не открыто. Сначала нажмите «Открыть курс в браузере»."}
+        return {"status": "failed", "summary": "Окно курса не открыто. Сначала нажми «Открыть курс в браузере»."}
     try:
         session = Cdp(page["webSocketDebuggerUrl"])
         snap = session.evaluate(_EXTRACT)
@@ -159,7 +159,7 @@ def read_course(port: int = PORT) -> dict:
     try:
         session = _attach(port)
     except (OSError, IndexError, RuntimeError):
-        return {"status": "failed", "summary": "Окно курса не открыто. Сначала нажмите «Открыть курс в браузере» и войдите сами."}
+        return {"status": "failed", "summary": "Окно курса не открыто. Сначала нажми «Открыть курс в браузере» и войди сам."}
     try:
         first = session.evaluate(_EXTRACT)
     except (OSError, RuntimeError, ValueError):
@@ -199,7 +199,7 @@ def read_course(port: int = PORT) -> dict:
                 session.close()
                 return {
                     "status": "failed",
-                    "summary": "На экране форма входа. Войдите сами, откройте программу курса и нажмите «Прочитать курс» ещё раз.",
+                    "summary": "На экране форма входа. Войди сам, открой программу курса и нажми «Прочитать курс» ещё раз.",
                 }
             stopped = "Дальше открылась форма входа, её Ученик не заполняет."
             break
@@ -213,7 +213,7 @@ def read_course(port: int = PORT) -> dict:
             queue.append(plan["next"])
     session.close()
     if not pages:
-        return {"status": "failed", "summary": "В открытом окне не нашлось текста урока. Откройте программу курса после входа и нажмите снова."}
+        return {"status": "failed", "summary": "В открытом окне не нашлось текста урока. Открой программу курса после входа и нажми снова."}
     return {"status": "completed", "pages": pages, "note": stopped}
 
 

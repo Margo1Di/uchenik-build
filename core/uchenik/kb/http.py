@@ -68,7 +68,7 @@ def handle_get(handler, parsed) -> bool:
             return True
         if path == "/v1/proposals":
             data = list_proposals(db, _first(query, "status"), _int(query, "limit", 20), _offset(query))
-            summary = "Проекты ждут вашего решения." if data["proposals"] else "Проектов пока нет."
+            summary = "Проекты ждут твоего решения." if data["proposals"] else "Проектов пока нет."
             handler._send(200, ok_body(summary, data))
             return True
         found = re.fullmatch(rf"/v1/proposals/({_ID})", path)
@@ -90,7 +90,7 @@ def handle_get(handler, parsed) -> bool:
     except KbError as exc:
         handler._send(exc.status, fail_body(exc))
     except Exception:
-        handler._send(500, fail_body(KbError(500, "CONFLICT", "Не получилось прочитать записи.", "Повторите.")))
+        handler._send(500, fail_body(KbError(500, "CONFLICT", "Не получилось прочитать записи.", "Повтори.")))
     finally:
         db.close()
     return True
@@ -168,7 +168,7 @@ def handle_post(handler, parsed, payload: dict) -> bool:
         handler._send(exc.status, fail_body(exc))
         return True
     except Exception:
-        handler._send(500, fail_body(KbError(500, "CONFLICT", "Не получилось выполнить действие.", "Повторите.")))
+        handler._send(500, fail_body(KbError(500, "CONFLICT", "Не получилось выполнить действие.", "Повтори.")))
         return True
     finally:
         db.close()

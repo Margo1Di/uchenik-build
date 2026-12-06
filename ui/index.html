@@ -149,6 +149,7 @@
         <div class="row">
           <button class="btn primary" type="button" id="webinar-start">Я на вебинаре</button>
           <button class="btn" type="button" id="webinar-stop">Закончить</button>
+          <button class="btn" type="button" data-go="outcome">После обучения</button>
         </div>
         <div class="stack">
           <div>
@@ -349,6 +350,8 @@
       <h1>Настройки</h1>
       <p id="mind-line" class="connected-mark">Думает через: пока не выбрано</p>
       <button class="btn" type="button" id="mind-check">Проверить</button>
+      <button class="btn" type="button" id="device-check">Проверить устройство</button>
+      <button class="btn" type="button" id="notify-check">Проверить уведомление</button>
       <p class="muted">Вставь ключ и выбери, где купил. Адрес и модель подставятся сами.</p>
       <div class="row section">
         <button class="btn primary" type="button" id="connect-vscode">Подключить к VS Code</button>
@@ -401,6 +404,32 @@
         </details>
         <p id="voice-settings-note" class="muted section" role="status"></p>
       </div>
+    </section>
+
+    <section id="outcome" hidden>
+      <button class="btn back" type="button" data-go="learning">← Назад</button>
+      <h1>После обучения</h1>
+      <p class="muted">Чему научился, кому отдать и чего не хватает. Список ничего не записывает.</p>
+      <p id="outcome-status" class="section" role="status"></p>
+      <h2>Чему научился</h2>
+      <div id="outcome-studied"></div>
+      <h2 class="section">Кому отдать</h2>
+      <div id="outcome-give"></div>
+      <h2 class="section">Чего не хватает</h2>
+      <div id="outcome-missing"></div>
+      <div id="outcome-detail" class="section" hidden>
+        <h2 id="outcome-title">Правка</h2>
+        <p id="outcome-sha" class="muted"></p>
+        <pre id="outcome-diff" class="note"></pre>
+        <div class="row">
+          <button class="btn" type="button" id="outcome-telegram">Отправить на подтверждение в Telegram</button>
+          <button class="btn" type="button" id="outcome-apply">Применить</button>
+          <button class="btn" type="button" id="outcome-rollback">Откатить</button>
+        </div>
+        <p id="outcome-detail-status" role="status"></p>
+      </div>
+      <h2 class="section">Не трогаю</h2>
+      <div id="outcome-locked"></div>
     </section>
 
     <section id="activity" hidden>

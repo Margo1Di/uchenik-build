@@ -68,7 +68,7 @@ def student_complete(messages: list[dict]) -> str:
             429,
             "BUDGET_REQUIRED",
             "Ключ или модель не заданы. Сравнение не запускаю.",
-            "Укажите их в настройках.",
+            "Укажи их в настройках.",
         )
     try:
         text = openai_complete(public["base_url"], secret, public["model"], messages)
@@ -97,7 +97,7 @@ def queue_qualification(db, competency_id: str, idempotency: str, actor: str, pa
         nonce = secrets.token_urlsafe(24)
         public_id = str(uuid.uuid4())
         stamp = now()
-        summary = "Два обращения к вашей модели ещё не начаты."
+        summary = "Два обращения к твоей модели ещё не начаты."
         db.execute(
             """
             INSERT INTO kb_qualifications(
@@ -111,7 +111,7 @@ def queue_qualification(db, competency_id: str, idempotency: str, actor: str, pa
         data["tasks"] = [_public_task(item) for item in TASKS]
         data["key_set"] = True
         return ok_body(
-            "Подтвердите два обращения к вашей модели: одни и те же новые карточки, отдельно без черновика и с ним.",
+            "Подтверди два обращения к твоей модели: одни и те же новые карточки, отдельно без черновика и с ним.",
             data,
             entity_id=public_id,
             version=1,
@@ -138,7 +138,7 @@ def confirm_qualification(db, public_id: str, payload: dict, idempotency: str, a
         if seen:
             if seen["payload_sha"] != payload_sha:
                 db.rollback()
-                raise KbError(409, "CONFLICT", "Этот повтор уже относится к другому запросу.", "Начните сравнение заново.")
+                raise KbError(409, "CONFLICT", "Этот повтор уже относится к другому запросу.", "Начни сравнение заново.")
             db.rollback()
             stored = json.loads(seen["response_json"])
             if stored.get("status") == "running":
@@ -152,10 +152,10 @@ def confirm_qualification(db, public_id: str, payload: dict, idempotency: str, a
         nonce = payload.get("nonce")
         if not isinstance(nonce, str) or hashlib.sha256(nonce.encode()).hexdigest() != (row["nonce_hash"] or ""):
             db.rollback()
-            raise KbError(403, "FORBIDDEN", "Подтверждение не подошло.", "Начните сравнение заново.")
+            raise KbError(403, "FORBIDDEN", "Подтверждение не подошло.", "Начни сравнение заново.")
         if expired(row["expires_utc"] or ""):
             db.rollback()
-            raise KbError(409, "STALE_APPROVAL", "Время подтверждения вышло.", "Начните сравнение заново.")
+            raise KbError(409, "STALE_APPROVAL", "Время подтверждения вышло.", "Начни сравнение заново.")
         competency = db.execute("SELECT * FROM kb_competencies WHERE id=?", (row["competency_id"],)).fetchone()
         db.execute(
             "INSERT INTO kb_idempotency(operation, key, payload_sha, response_json, created_utc) VALUES (?,?,?,?,?)",

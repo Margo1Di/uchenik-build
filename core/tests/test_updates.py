@@ -147,7 +147,7 @@ class UpdateSourceTests(unittest.TestCase):
             "uchenik.update_source.subprocess.run", self._gh(listed)
         ):
             result = check_update()
-        self.assertIn("У вас уже", result["summary"])
+        self.assertIn("У тебя уже", result["summary"])
         self.assertNotIn("can_download", result)
 
     def test_signing_status_does_not_print_secret_values(self):

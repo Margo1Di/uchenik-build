@@ -308,13 +308,13 @@ def bot_public() -> dict:
         if pairing:
             code = _PLAIN.get("code")
     if data.get("last_error") == "auth_lost":
-        note = "Telegram не принял токен. Введите его ещё раз."
+        note = "Telegram не принял токен. Введи его ещё раз."
     elif paired:
-        note = "Подключён. Бот отвечает только вам. Компьютер должен быть включён."
+        note = "Подключён. Бот отвечает только тебе. Компьютер должен быть включён."
     elif pairing:
-        note = "Откройте своего бота и отправьте код из этого окна."
+        note = "Открой своего бота и отправь код из этого окна."
     elif token_set:
-        note = "Токен сохранён. Нажмите «Подключить» ещё раз, чтобы получить новый код."
+        note = "Токен сохранён. Нажми «Подключить» ещё раз, чтобы получить новый код."
     else:
         note = "Не подключён."
     if data.get("gaps"):
@@ -329,7 +329,7 @@ def bot_public() -> dict:
         "last_error": data.get("last_error") or "",
         "gaps": list(data.get("gaps") or []),
         "note": note,
-        "isolation": "Токен лежит в защищённом хранилище этой учётной записи. Программа, которую вы сами запустите от своего имени, может его прочитать.",
+        "isolation": "Токен лежит в защищённом хранилище этой учётной записи. Программа, которую ты сам запустишь от своего имени, может его прочитать.",
     }
 
 
@@ -372,7 +372,7 @@ def use_api(factory) -> None:
 def connect_bot(token: str, *, now: datetime | None = None, autostart: bool | None = None) -> dict:
     raw = (token or "").strip()
     if not _TOKEN.fullmatch(raw):
-        raise ValueError("Токен не похож на токен бота. Скопируйте его у BotFather целиком, без пробелов.")
+        raise ValueError("Токен не похож на токен бота. Скопируй его у BotFather целиком, без пробелов.")
     checker = _API() if _API is not None else AiogramTransport()
     try:
         me = checker.get_me(raw)
@@ -406,7 +406,7 @@ def connect_bot(token: str, *, now: datetime | None = None, autostart: bool | No
 
 def begin_pairing(now: datetime | None = None) -> str:
     if not secret_present("bot-token"):
-        raise ValueError("Сначала введите токен.")
+        raise ValueError("Сначала введи токен.")
     moment = _now(now)
     code = f"{secrets.randbelow(1_000_000):06d}"
     expires = moment + timedelta(minutes=10)
@@ -467,7 +467,7 @@ def add_reminder(*, text: str, due: datetime | None = None, now: datetime | None
 
 def open_challenge(*, title: str, version: str, digest: str, now: datetime | None = None) -> dict:
     if not load()["bot"].get("bound_user_id"):
-        raise ValueError("Сначала привяжите Telegram.")
+        raise ValueError("Сначала привяжи Telegram.")
     moment = _now(now)
     nonce = f"{secrets.randbelow(1_000_000):06d}"
     item = {
@@ -502,7 +502,7 @@ def handle_phrase(
     if _SECRET.search(text):
         return {
             "reason": "secret",
-            "replies": ["Похоже на токен. Я его не сохраняю. Вставьте токен только в поле со звёздочками в окне Ученика."],
+            "replies": ["Похоже на токен. Я его не сохраняю. Вставь токен только в поле со звёздочками в окне Ученика."],
             "model_called": False,
         }
     answer = _interpret(db, text, now=moment, allow_model=allow_model, complete=complete, origin=origin)
@@ -554,7 +554,7 @@ def handle_update(
             "dropped": False,
             "reason": "secret",
             "chat_id": chat_id,
-            "replies": ["Похоже на токен. Я его не сохраняю. Вставьте токен только в поле со звёздочками в окне Ученика."],
+            "replies": ["Похоже на токен. Я его не сохраняю. Вставь токен только в поле со звёздочками в окне Ученика."],
             "model_called": False,
         }
     bound = load()["bot"].get("bound_user_id")
@@ -610,19 +610,19 @@ def _try_pair(user_id: int, chat_id: int, text: str, now: datetime) -> dict:
         return {
             "reason": "paired",
             "replies": [
-                "Готово. Теперь этот бот отвечает только вам. Можно задать вопрос, написать «вот это сохрани» или «напомни о практике»."
+                "Готово. Теперь этот бот отвечает только тебе. Можно задать вопрос, написать «вот это сохрани» или «напомни о практике»."
             ],
             "model_called": False,
         }
     if data.get("pairing_hash") and ok_time:
         return {
             "reason": "bad_code",
-            "replies": ["Код не подошёл. Возьмите код из окна Ученика и отправьте его одним сообщением."],
+            "replies": ["Код не подошёл. Возьми код из окна Ученика и отправь его одним сообщением."],
             "model_called": False,
         }
     return {
         "reason": "no_pairing",
-        "replies": ["Сначала нажмите «Подключить» в окне Ученика и отправьте сюда код."],
+        "replies": ["Сначала нажми «Подключить» в окне Ученика и отправь сюда код."],
         "model_called": False,
     }
 
@@ -732,7 +732,7 @@ def _interpret(db, text: str, *, now: datetime, allow_model: bool, complete, ori
         pieces.append(studied["summary"])
         return {"reason": "study", "replies": pieces, "model_called": False, "task_id": studied["task_id"], "status": studied["status"]}
     if not stripped:
-        return {"reason": "empty", "replies": pieces or ["Напишите вопрос."], "model_called": False}
+        return {"reason": "empty", "replies": pieces or ["Напиши вопрос."], "model_called": False}
     result = reply(db, stripped, complete=complete, use_model=allow_model)
     pieces.append(result["answer"])
     from uchenik.voice.session import context_id
@@ -766,11 +766,11 @@ def _menu(db, text: str) -> str | None:
     if text == "Проекты развития":
         return "Проектов развития пока нет. Сам Ученик ничего не меняет на компьютере."
     if text == "Задать задачу":
-        return "Напишите задачу следующим сообщением, начиная со слов «Задать задачу»."
+        return "Напиши задачу следующим сообщением, начиная со слов «Задать задачу»."
     if text.lower().startswith("задать задачу"):
         body = text.split(":", 1)[1].strip() if ":" in text else text[len("Задать задачу") :].strip(" :")
         if not body:
-            return "Напишите саму задачу после слов «Задать задачу»."
+            return "Напиши саму задачу после слов «Задать задачу»."
         task_id = new_task(db, "task", "Задача из Telegram")
         finish_task(db, task_id, "queued", body[:300], "Та же очередь, что и в окне.")
         db.commit()
@@ -810,7 +810,7 @@ def _consume_challenge(text: str, now: datetime) -> str | None:
 def _save_text(db, text: str) -> str:
     body = " ".join(text.split())
     if not body:
-        return "Нечего сохранять. Напишите текст или ссылку после «вот это сохрани»."
+        return "Нечего сохранять. Напиши текст или ссылку после «вот это сохрани»."
     links = _URL.findall(body)
     source = "telegram:ссылка" if links and body.strip() in {link.strip() for link in links} or (len(links) == 1 and body.replace(links[0], "").strip() == "") else "telegram:сообщение"
     title = "Ссылка" if source.endswith("ссылка") else "Сообщение"

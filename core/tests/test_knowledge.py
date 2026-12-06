@@ -105,7 +105,7 @@ class KnowledgeTests(unittest.TestCase):
         notes = list_articles(db, "", "note", "", 10, None)["articles"]
         self.assertEqual(len(notes), 1)
         self.assertEqual(notes[0]["source_label"], "Твоя заметка")
-        self.assertIn("ваша пометка", notes[0]["significance_labels"])
+        self.assertIn("твоя пометка", notes[0]["significance_labels"])
         self.assertIn("пока без применения", notes[0]["significance_labels"])
         db.close()
 

@@ -85,7 +85,7 @@ def handle_save(db, payload: dict) -> dict:
         return _annotate(result)
     message = str(body.get("message") or "вот это сохрани")
     if not is_save_command(message):
-        raise VoiceError("Скажите или напишите: вот это сохрани.")
+        raise VoiceError("Скажи или напиши: вот это сохрани.")
     return _annotate(_save_from_user(db, message, str(body.get("selection") or ""), stream="text"))
 
 
@@ -111,7 +111,7 @@ def handle_dialogue(db, payload: dict) -> dict:
 
 def handle_utterance(db, payload: dict) -> dict:
     if not try_busy():
-        return _fail("Подождите, я ещё разбираю предыдущую фразу.")
+        return _fail("Подожди, я ещё разбираю предыдущую фразу.")
     try:
         return _utterance(db, payload if isinstance(payload, dict) else {})
     except VoiceError as exc:
@@ -173,8 +173,8 @@ def _utterance(db, payload: dict) -> dict:
     _check_samples(samples)
     text = _transcribe(samples, rate)
     if not text:
-        mark_error("Я не разобрал слова. Повторите или напишите.")
-        return _fail("Я не разобрал слова. Повторите или напишите.")
+        mark_error("Я не разобрал слова. Повтори или напиши.")
+        return _fail("Я не разобрал слова. Повтори или напиши.")
     if echo_of_tts(text, similar):
         mark_idle()
         return _fail("Похоже, это эхо моего голоса. Я его не записываю.")
@@ -187,7 +187,7 @@ def _utterance(db, payload: dict) -> dict:
             "accept_as_user": False,
             "model_called": False,
             "answer": "",
-            "summary": "Речь занятия не выполняю как вашу просьбу.",
+            "summary": "Речь занятия не выполняю как твою просьбу.",
             "hits": [],
             "error": None,
             "context_id": context_id(),
@@ -238,19 +238,19 @@ def _audio_bytes(payload: dict) -> bytes:
     except (ValueError, TypeError) as exc:
         raise VoiceError("Не услышал запись.") from exc
     if len(data) > 2_000_000:
-        raise VoiceError("Запись слишком длинная. Скажите короче или напишите.")
+        raise VoiceError("Запись слишком длинная. Скажи короче или напиши.")
     return data
 
 
 def _check_samples(samples: list[float]) -> None:
     if len(samples) > 16000 * 60:
-        raise VoiceError("Запись слишком длинная. Скажите короче или напишите.")
+        raise VoiceError("Запись слишком длинная. Скажи короче или напиши.")
     peak = 0.0
     for sample in samples:
         peak = max(peak, abs(sample))
         if peak >= 0.01:
             return
-    raise VoiceError("Я не расслышал. Скажите ближе к микрофону или напишите.")
+    raise VoiceError("Я не расслышал. Скажи ближе к микрофону или напиши.")
 
 
 def _live_page():

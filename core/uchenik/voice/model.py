@@ -181,28 +181,28 @@ def extract_model(payload: bytes, folder: Path) -> None:
     try:
         archive = tarfile.open(fileobj=io.BytesIO(payload), mode="r:*")
     except tarfile.TarError as exc:
-        raise VoiceError("Файл распознавания скачался с ошибкой. Попробуйте ещё раз.") from exc
+        raise VoiceError("Файл распознавания скачался с ошибкой. Попробуй ещё раз.") from exc
     total = 0
     with archive:
         members = []
         for member in archive.getmembers():
             if member.issym() or member.islnk() or member.isdev():
-                raise VoiceError("Файл распознавания скачался с ошибкой. Попробуйте ещё раз.")
+                raise VoiceError("Файл распознавания скачался с ошибкой. Попробуй ещё раз.")
             pure = Path(member.name)
             if pure.is_absolute() or ".." in pure.parts:
-                raise VoiceError("Файл распознавания скачался с ошибкой. Попробуйте ещё раз.")
+                raise VoiceError("Файл распознавания скачался с ошибкой. Попробуй ещё раз.")
             if member.isdir():
                 continue
             relative = _safe_relative(member.name)
             if relative is None:
-                raise VoiceError("Файл распознавания скачался с ошибкой. Попробуйте ещё раз.")
+                raise VoiceError("Файл распознавания скачался с ошибкой. Попробуй ещё раз.")
             if not member.isfile():
-                raise VoiceError("Файл распознавания скачался с ошибкой. Попробуйте ещё раз.")
+                raise VoiceError("Файл распознавания скачался с ошибкой. Попробуй ещё раз.")
             if member.size > MAX_MEMBER_BYTES or member.size < 0:
-                raise VoiceError("Файл распознавания слишком большой. Попробуйте ещё раз позже.")
+                raise VoiceError("Файл распознавания слишком большой. Попробуй ещё раз позже.")
             total += member.size
             if total > MAX_EXTRACT_BYTES:
-                raise VoiceError("Файл распознавания слишком большой. Попробуйте ещё раз позже.")
+                raise VoiceError("Файл распознавания слишком большой. Попробуй ещё раз позже.")
             member.name = relative.as_posix()
             members.append(member)
         kwargs = {"filter": "data"} if hasattr(tarfile, "data_filter") else {}
@@ -279,7 +279,7 @@ def _mirror_file(name: str, done: int, total: int) -> bytes:
 
 
 def _gh_release():
-    _progress("downloading", 0, ARCHIVE_BYTES, "Пробую копию из вашего закрытого выпуска.")
+    _progress("downloading", 0, ARCHIVE_BYTES, "Пробую копию из твоего закрытого выпуска.")
     gh = shutil.which("gh")
     if not gh or not _safe_repo(GH_REPOSITORY) or not _safe_name(GH_TAG) or not _safe_name(GH_ASSET):
         raise VoiceError("Запасная копия через вход ученика недоступна.")
@@ -345,7 +345,7 @@ def _download(url: str, total_hint: int, already: int = 0, limit: int | None = N
                 break
             received += len(chunk)
             if received > ceiling or already + received > MAX_ARCHIVE_BYTES:
-                raise VoiceError("Файл распознавания слишком большой. Попробуйте ещё раз позже.")
+                raise VoiceError("Файл распознавания слишком большой. Попробуй ещё раз позже.")
             chunks.append(chunk)
             _progress("downloading", already + received, max(total, already + total_hint), progress_text(already + received, max(total_hint, already + total)))
     finally:
@@ -357,7 +357,7 @@ def _install_archive(payload, digest: str) -> Path:
     if not isinstance(payload, (bytes, bytearray)):
         raise VoiceError(_CHECKSUM)
     if len(payload) > MAX_ARCHIVE_BYTES:
-        raise VoiceError("Файл распознавания слишком большой. Попробуйте ещё раз позже.")
+        raise VoiceError("Файл распознавания слишком большой. Попробуй ещё раз позже.")
     _progress("checking", len(payload), len(payload), "Проверяю контрольную сумму…")
     if hashlib.sha256(payload).hexdigest() != digest:
         raise VoiceError(_CHECKSUM)
@@ -367,7 +367,7 @@ def _install_archive(payload, digest: str) -> Path:
     extract_model(bytes(payload), folder)
     if not all((folder / name).is_file() for name in MODEL_FILES):
         _clear_dir(folder)
-        raise VoiceError("В скачанном распознавании не хватает файлов. Попробуйте ещё раз.")
+        raise VoiceError("В скачанном распознавании не хватает файлов. Попробуй ещё раз.")
     _finish(folder, digest)
     return folder
 

@@ -132,7 +132,7 @@ def check_update() -> dict:
         return {"status": "completed", "summary": f"Сейчас {current}. Опубликованного выпуска не видно.", "current": current}
     current_key = version_key(current)
     if current_key and version_key(best_version) <= current_key:
-        return {"status": "completed", "summary": f"У вас уже {current}.", "current": current, "seen": best_version}
+        return {"status": "completed", "summary": f"У тебя уже {current}.", "current": current, "seen": best_version}
     asset = asset_name(best_version)
     if asset:
         summary = f"Сейчас {current}. Есть {best_version}. Файл можно скачать и поставить вручную."
@@ -232,7 +232,7 @@ def download_update() -> dict:
     shutil.move(str(target), ready)
     return {
         "status": "completed",
-        "summary": f"Проверенный файл сохранён: {ready.name}. Поставьте его сами. Программа его не запускает.",
+        "summary": f"Проверенный файл сохранён: {ready.name}. Поставь его сами. Программа его не запускает.",
         "current": current,
         "name": ready.name,
         "verified": True,

@@ -211,7 +211,7 @@ fn float_restore(app: tauri::AppHandle) {
 fn pick_folder(app: tauri::AppHandle) -> Option<String> {
     app.dialog()
         .file()
-        .set_title("Выберите папку с учебными материалами")
+        .set_title("Выбери папку с учебными материалами")
         .blocking_pick_folder()
         .map(|path| path.to_string())
 }
@@ -506,7 +506,7 @@ fn pick_import(app: tauri::AppHandle) -> Option<String> {
     let picked = app
         .dialog()
         .file()
-        .set_title("Выберите папку с учебными материалами")
+        .set_title("Выбери папку с учебными материалами")
         .blocking_pick_folder()?;
     let port = CORE_PORT.load(Ordering::SeqCst);
     let token = read_token("picker");

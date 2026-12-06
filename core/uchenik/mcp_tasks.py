@@ -40,7 +40,7 @@ def submit_task(arguments: dict) -> dict:
             if row:
                 if row["payload_sha"] != digest:
                     db.rollback()
-                    raise KbError(409, "CONFLICT", "Этот повтор уже относится к другой задаче.", "Начните задачу заново.")
+                    raise KbError(409, "CONFLICT", "Этот повтор уже относится к другой задаче.", "Начни задачу заново.")
                 db.rollback()
                 return json.loads(row["response_json"])
         task_id = str(uuid.uuid4())

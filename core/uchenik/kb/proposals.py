@@ -45,7 +45,7 @@ def sync_proposals(db) -> None:
             "effects": ["оставить черновик навыка на этом компьютере"],
         }
         public_id = str(uuid.uuid4())
-        task_id = add_task(db, "propose", "Проект ждёт вашего решения.", "completed", row["title"])
+        task_id = add_task(db, "propose", "Проект ждёт твоего решения.", "completed", row["title"])
         stamp = now()
         db.execute(
             """
@@ -106,7 +106,7 @@ def read_proposal(db, public_id: str, version: int | None = None) -> dict:
     refresh(db)
     row = _one(db, public_id)
     if version is not None and version != row["version"]:
-        raise KbError(404, "NOT_FOUND", "Открыта не та редакция. Сверьте номер и откройте снова.")
+        raise KbError(404, "NOT_FOUND", "Открыта не та редакция. Сверь номер и открой снова.")
     data = _full(db, row)
     return data
 
@@ -116,7 +116,7 @@ def discuss(db, public_id: str, payload: dict, key: str, actor: str, complete=No
     only(payload, {"expected_version", "message", "context_id", "use_model"})
     message = payload.get("message")
     if not isinstance(message, str) or not message.strip():
-        raise KbError(400, "VALIDATION_REQUIRED", "Напишите, что обсудить.")
+        raise KbError(400, "VALIDATION_REQUIRED", "Напиши, что обсудить.")
     if len(message) > 4000:
         raise KbError(400, "VALIDATION_REQUIRED", "Сообщение слишком длинное.")
     answer = None
@@ -128,7 +128,7 @@ def discuss(db, public_id: str, payload: dict, key: str, actor: str, complete=No
         row = _pending(db, public_id, payload.get("expected_version"))
         db.execute(
             "INSERT INTO kb_discussions(proposal_id, body, created_utc) VALUES (?,?,?)",
-            (row["id"], "Вы: " + message.strip(), now()),
+            (row["id"], "Ты: " + message.strip(), now()),
         )
         if answer is not None:
             db.execute(
@@ -188,7 +188,7 @@ def challenge(db, payload: dict, key: str, actor: str) -> dict:
             raise KbError(422, "CONFLICT", "Одобрять можно только проект, который ещё на рассмотрении.")
         need_version(row["version"], payload.get("version"))
         if payload.get("digest") != row["digest"]:
-            raise KbError(409, "STALE_APPROVAL", "Это уже не та редакция.", "Откройте проект заново.")
+            raise KbError(409, "STALE_APPROVAL", "Это уже не та редакция.", "Открой проект заново.")
         nonce = secrets.token_urlsafe(24)
         public_id = str(uuid.uuid4())
         db.execute(
@@ -211,7 +211,7 @@ def challenge(db, payload: dict, key: str, actor: str) -> dict:
             ),
         )
         return ok_body(
-            "Это ещё не одобрение. Подтвердите именно эту редакцию, если согласны.",
+            "Это ещё не одобрение. Подтверди именно эту редакцию, если согласны.",
             {
                 "challenge_id": public_id,
                 "nonce": nonce,
@@ -244,7 +244,7 @@ def confirm(db, payload: dict, key: str, actor: str) -> dict:
         if payload.get("scope_id") not in (None, "", "local") or payload.get("budget_id") not in (None, "", "0", "local"):
             raise KbError(403, "FORBIDDEN", "Область или бюджет не совпадают с черновиком.")
         if approval["status"] != "open" or expired(approval["expires_utc"]):
-            raise KbError(409, "STALE_APPROVAL", "Подтверждение уже использовано или истекло.", "Запросите его снова.")
+            raise KbError(409, "STALE_APPROVAL", "Подтверждение уже использовано или истекло.", "Запроси его снова.")
         nonce = payload.get("nonce")
         if not isinstance(nonce, str) or hashlib.sha256(nonce.encode()).hexdigest() != approval["nonce_hash"]:
             raise KbError(409, "STALE_APPROVAL", "Подтверждение не подошло.")
@@ -435,7 +435,7 @@ def _pending(db, public_id: str, expected):
     row = _one(db, public_id)
     need_version(row["version"], expected)
     if row["status"] != "pending":
-        raise KbError(422, "CONFLICT", "Проект уже не на рассмотрении.", "Откройте его текущее состояние.")
+        raise KbError(422, "CONFLICT", "Проект уже не на рассмотрении.", "Открой его текущее состояние.")
     return row
 
 

@@ -103,7 +103,7 @@ def _copy_frames(dest: Path) -> list[dict]:
 def create_backup() -> dict:
     source = data_dir() / _DB
     if not source.is_file() or source.is_symlink():
-        return {"status": "failed", "summary": "Базы ещё нет. Сначала сохраните материалы."}
+        return {"status": "failed", "summary": "Базы ещё нет. Сначала сохрани материалы."}
     folder = data_dir() / "backups"
     if folder.is_symlink():
         return {"status": "failed", "summary": "Папка копий — ссылка, запись остановлена."}
