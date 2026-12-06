@@ -377,12 +377,6 @@ def health() -> dict:
 
 
 def serve(port: int = PORT) -> None:
-    from uchenik.telegram_bot import resume_worker
-
-    try:
-        resume_worker()
-    except Exception:
-        pass
     server = LoopbackServer((HOST, port), Handler)
     print(f"PORT={port}", flush=True)
     server.serve_forever()
