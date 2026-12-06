@@ -1,6 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::io::{Read, Write};
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
 use std::net::TcpStream;
 use std::sync::atomic::{AtomicU16, AtomicU32, Ordering};
 use std::thread;
