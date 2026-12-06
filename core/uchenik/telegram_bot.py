@@ -90,16 +90,20 @@ class AiogramTransport:
             updates = await self._bot(token).get_updates(
                 offset=offset or None,
                 timeout=int(timeout),
-                allowed_updates=["message", "edited_message"],
+                allowed_updates=["message", "edited_message", "callback_query"],
             )
             return [item.model_dump(mode="json") for item in updates]
 
         return self._run(run)
 
-    def send_message(self, token: str, chat_id: int, text: str, keyboard: bool = False) -> None:
+    def send_message(self, token: str, chat_id: int, text: str, keyboard: bool = False, inline: str | None = None) -> None:
         async def run():
             markup = None
-            if keyboard:
+            if inline:
+                from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+
+                markup = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="Разрешить", callback_data=inline[:64])]])
+            elif keyboard:
                 from aiogram.types import KeyboardButton, ReplyKeyboardMarkup
 
                 markup = ReplyKeyboardMarkup(
@@ -163,7 +167,7 @@ class UrllibTransport:
         parsed = self._call(
             token,
             "getUpdates",
-            {"offset": offset, "timeout": timeout, "allowed_updates": ["message", "edited_message"]},
+            {"offset": offset, "timeout": timeout, "allowed_updates": ["message", "edited_message", "callback_query"]},
             max(5, int(timeout) + 5),
         )
         result = parsed.get("result")
@@ -171,9 +175,11 @@ class UrllibTransport:
             raise OSError("Нет связи с Telegram.")
         return result
 
-    def send_message(self, token: str, chat_id: int, text: str, keyboard: bool = False) -> None:
+    def send_message(self, token: str, chat_id: int, text: str, keyboard: bool = False, inline: str | None = None) -> None:
         payload: dict = {"chat_id": chat_id, "text": text[:3500]}
-        if keyboard:
+        if inline:
+            payload["reply_markup"] = {"inline_keyboard": [[{"text": "Разрешить", "callback_data": inline[:64]}]]}
+        elif keyboard:
             payload["reply_markup"] = {
                 "keyboard": [
                     [{"text": "Моё обучение"}, {"text": "Что нового?"}],
@@ -520,6 +526,12 @@ def handle_update(
     state = load()["bot"]
     if update_id in (state.get("seen_updates") or []) or (state.get("offset") and update_id < int(state["offset"])):
         return {"dropped": True, "reason": "duplicate", "replies": []}
+    if isinstance(update.get("callback_query"), dict):
+        from uchenik.kb.phone_approval import accept_callback
+
+        result = accept_callback(update)
+        _remember(update_id)
+        return result
     message = update.get("message") or update.get("edited_message")
     if not isinstance(message, dict):
         _remember(update_id)
@@ -895,6 +907,9 @@ def poll_once(transport, *, now: datetime | None = None, timeout: int = 0, db=No
                     continue
                 transport.send_message(token, chat_id, text, keyboard=result.get("reason") in {"paired", "menu", "question", "save"})
                 replies.append(text)
+        from uchenik.kb.phone_approval import flush_outbox
+
+        flush_outbox(transport, token)
         if load()["bot"].get("bound_chat_id") is not None:
             chat_id = int(load()["bot"]["bound_chat_id"])
             for item in _due(moment):

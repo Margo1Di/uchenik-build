@@ -65,7 +65,9 @@ class SecurityTests(unittest.TestCase):
 
     def test_failed_migration_keeps_the_previous_version(self):
         db = connect()
-        self.assertEqual(current_version(db), 2)
+        from uchenik.migrate import LATEST
+
+        self.assertEqual(current_version(db), LATEST)
 
         def bad(target) -> None:
             target.execute("CREATE TABLE IF NOT EXISTS migration_probe(note TEXT)")
@@ -73,8 +75,8 @@ class SecurityTests(unittest.TestCase):
             raise RuntimeError("сбой")
 
         with self.assertRaises(RuntimeError):
-            migrate(db, [*STEPS, (3, "bad", bad)])
-        self.assertEqual(current_version(db), 2)
+            migrate(db, [*STEPS, (LATEST + 1, "bad", bad)])
+        self.assertEqual(current_version(db), LATEST)
         self.assertEqual(db.execute("SELECT COUNT(*) FROM migration_probe").fetchone()[0], 0)
         db.close()
 

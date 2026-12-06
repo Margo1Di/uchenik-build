@@ -17,7 +17,9 @@ from uchenik.kb.ops import (
     need_version,
     only,
 )
+from uchenik.kb.registry import scan
 from uchenik.kb.skills import progress
+from uchenik.kb.trust import consume
 from uchenik.store import now
 
 
@@ -72,6 +74,9 @@ def sync_proposals(db) -> None:
                 stamp,
             ),
         )
+    from uchenik.kb.changes import sync_changes
+
+    sync_changes(db)
 
 
 def list_proposals(db, status: str, limit: int, offset: int) -> dict:
@@ -166,11 +171,19 @@ def reject(db, public_id: str, payload: dict, key: str, actor: str) -> dict:
 
 
 def challenge(db, payload: dict, key: str, actor: str) -> dict:
+    from uchenik.kb.trust import ensure_listener
+
+    ensure_listener()
     human_only(actor)
     only(payload, {"proposal_id", "version", "digest"})
 
     def work():
-        row = _one(db, str(payload.get("proposal_id") or ""))
+        public_id = str(payload.get("proposal_id") or "")
+        row = db.execute("SELECT * FROM kb_proposals WHERE public_id=?", (public_id,)).fetchone()
+        if row is None:
+            from uchenik.kb.changes import open_challenge
+
+            return open_challenge(db, public_id, payload)
         if row["status"] != "pending":
             raise KbError(422, "CONFLICT", "Одобрять можно только проект, который ещё на рассмотрении.")
         need_version(row["version"], payload.get("version"))
@@ -222,7 +235,11 @@ def confirm(db, payload: dict, key: str, actor: str) -> dict:
     only(payload, {"challenge_id", "nonce", "version", "digest", "scope_id", "budget_id"})
 
     def work():
-        approval = _approval(db, str(payload.get("challenge_id") or ""))
+        approval = db.execute("SELECT * FROM kb_approvals WHERE public_id=?", (str(payload.get("challenge_id") or ""),)).fetchone()
+        if approval is None:
+            from uchenik.kb.changes import confirm_change
+
+            return confirm_change(db, payload)
         proposal = db.execute("SELECT * FROM kb_proposals WHERE id=?", (approval["proposal_id"],)).fetchone()
         if payload.get("scope_id") not in (None, "", "local") or payload.get("budget_id") not in (None, "", "0", "local"):
             raise KbError(403, "FORBIDDEN", "Область или бюджет не совпадают с черновиком.")
@@ -231,6 +248,7 @@ def confirm(db, payload: dict, key: str, actor: str) -> dict:
         nonce = payload.get("nonce")
         if not isinstance(nonce, str) or hashlib.sha256(nonce.encode()).hexdigest() != approval["nonce_hash"]:
             raise KbError(409, "STALE_APPROVAL", "Подтверждение не подошло.")
+        consume(db, approval["public_id"], nonce, str(payload.get("digest") or ""), int(payload.get("version") or 0))
         if payload.get("digest") != approval["digest"] or payload.get("digest") != proposal["digest"]:
             raise KbError(409, "STALE_APPROVAL", "Редакция проекта уже другая.")
         if payload.get("version") != approval["proposal_version"] or proposal["version"] != approval["proposal_version"]:
@@ -345,9 +363,11 @@ def _ask_about_project(row, message: str, complete) -> str:
 
 
 def _rationale(lesson: str) -> str:
+    count = scan().get("count", 0)
     return (
         f"В материале «{lesson}» метод изложен до конца, поэтому черновик подготовлен сразу, не дожидаясь конца курса. "
-        "К другим программам его не примеряла: список программ не подключён. Ничего в них не меняется."
+        f"Реестр программ прочитан, записей: {count}. "
+        "Глобальные инструкции не меняются. Чужая программа не меняется без отдельного одобрения."
     )
 
 
