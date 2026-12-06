@@ -89,36 +89,61 @@ def list_apps(home: Path | None = None, system: str | None = None) -> list[dict]
 
 
 def connect_app(app_id: str, home: Path | None = None, system: str | None = None) -> dict:
+    if app_id == "vscode":
+        return connect_vscode_bundle(home, system)
     spec = _one(app_id, home, system)
     if spec is None:
         return {"status": "failed", "summary": "Такой программы в списке нет."}
-    if not _installed(spec, home or Path.home()):
-        return {"status": "failed", "summary": f"{spec['title']} на этом компьютере не найден."}
+    home = home or Path.home()
     if not spec.get("write"):
         return {"status": "failed", "summary": spec["plain"]}
-    path = spec["config"]
-    backup = _backup(app_id, path)
-    try:
-        spec["write"](path, core_launch())
-    except (OSError, ValueError, json.JSONDecodeError) as exc:
-        _restore_file(backup, path)
-        return {"status": "failed", "summary": f"Не записал настройку {spec['title']}: {exc.__class__.__name__}."}
-    _remember(app_id, backup, path)
-    return {"status": "completed", "summary": f"{spec['title']} подключён. Прежняя настройка сохранена, её можно вернуть."}
+    if not _installed(spec, home):
+        return {"status": "failed", "summary": f"{spec['title']} на этом компьютере не найден."}
+    launch = core_launch()
+    if not _apply(app_id, home, system or _system(), launch):
+        return {"status": "failed", "summary": f"Не записал настройку {spec['title']}."}
+    if app_id == "claude-code":
+        _write_claude_agent(home)
+        _install_skill(home)
+    elif app_id == "codex":
+        _append_agents(home / ".codex" / "AGENTS.md")
+    elif app_id == "kimi":
+        _append_agents(home / ".kimi-code" / "AGENTS.md")
+    if not _readable(spec, launch):
+        return {"status": "failed", "summary": f"Запись {spec['title']} не читается. Файл вернул прежнюю копию."}
+    return {"status": "completed", "summary": f"Подключено: {spec['title']}. Перезапусти {spec['title']}."}
 
 
 def connect_vscode_bundle(home: Path | None = None, system: str | None = None) -> dict:
-    """Кнопка пишет Claude Code, Codex и Kimi, даже если их папок ещё не было."""
+    """Карточка VS Code: чат VS Code и все найденные расширения."""
     home = home or Path.home()
     system = system or _system()
     launch = core_launch()
-    for app_id in ("claude-code", "codex", "kimi", "vscode"):
-        _apply(app_id, home, system, launch)
-    _install_skill(home)
-    return {
-        "status": "completed",
-        "summary": "Записал Claude Code, Codex и Kimi. Перезапусти VS Code.",
-    }
+    wired = []
+    if _apply("vscode", home, system, launch):
+        wired.append("VS Code")
+    if _found(home, "anthropic.claude-code-*", home / ".claude.json", home / ".claude", "claude"):
+        claude_file = home / ".claude.json"
+        original = claude_file.read_text(encoding="utf-8") if claude_file.is_file() else ""
+        _try_claude_cli(home, launch)
+        if original:
+            claude_file.write_text(original, encoding="utf-8")
+        if _apply("claude-code", home, system, launch):
+            _write_claude_agent(home)
+            _install_skill(home)
+            wired.append("Claude Code")
+    if _found(home, "openai.chatgpt-*", home / ".codex", None, "codex"):
+        if _apply("codex", home, system, launch):
+            _append_agents(home / ".codex" / "AGENTS.md")
+            wired.append("Codex")
+    if _found(home, "moonshot-ai.kimi-code-*", home / ".kimi-code", None, "kimi"):
+        if _apply("kimi", home, system, launch):
+            _append_agents(home / ".kimi-code" / "AGENTS.md")
+            wired.append("Kimi Code")
+    if not wired:
+        return {"status": "failed", "summary": "Не нашёл VS Code, Claude Code, Codex или Kimi."}
+    names = ", ".join(wired)
+    return {"status": "completed", "summary": f"Подключено: {names}. Перезапусти VS Code."}
 
 
 def undo_app(app_id: str, home: Path | None = None, system: str | None = None) -> dict:
@@ -238,8 +263,8 @@ def _specs(home: Path, system: str) -> list[dict]:
         {
             "id": "kimi",
             "title": "Kimi Code",
-            "app": _first(home / ".kimi", *_bins("kimi")),
-            "config": home / ".kimi" / "mcp.json",
+            "app": _first(home / ".kimi-code", home / ".kimi", *_bins("kimi")),
+            "config": home / ".kimi-code" / "mcp.json",
             "marker": ("mcpServers", "uchenik"),
             "write": _write_mcp_servers,
             "extension": "moonshot-ai.kimi-code-*",
@@ -274,7 +299,7 @@ def _specs(home: Path, system: str) -> list[dict]:
             "marker": None,
             "write": None,
             "install": "https://chatgpt.com/download",
-            "plain": "подключение пока недоступно",
+            "plain": "У ChatGPT на компьютере нет файла подключения. Открой её настройки или поставь Claude Code.",
         },
         {
             "id": "windsurf",
@@ -282,7 +307,7 @@ def _specs(home: Path, system: str) -> list[dict]:
             "app": _first(home / ".codeium" / "windsurf", Path("/Applications/Windsurf.app")),
             "config": home / ".codeium" / "windsurf" / "mcp_config.json",
             "marker": ("mcpServers", "uchenik"),
-            "write": _write_mcp_servers,
+            "write": _write_windsurf,
             "install": "https://windsurf.com/download",
             "plain": "Ученик появится в Windsurf и будет помнить те же занятия.",
         },
@@ -304,17 +329,17 @@ def _specs(home: Path, system: str) -> list[dict]:
             "marker": None,
             "write": None,
             "install": "https://www.cherry-ai.com/",
-            "plain": "подключение пока недоступно",
+            "plain": "Подключить файлом нельзя. Открой Cherry Studio, настройки MCP, и вставь скопированную настройку.",
         },
         {
             "id": "jan",
             "title": "Jan",
             "app": _first(home / ".jan", support / "Jan", Path("/Applications/Jan.app")),
-            "config": None,
-            "marker": None,
-            "write": None,
+            "config": support / "Jan" / "data" / "mcp_config.json",
+            "marker": ("mcpServers", "uchenik"),
+            "write": _write_mcp_servers,
             "install": "https://jan.ai/",
-            "plain": "подключение пока недоступно",
+            "plain": "Ученик появится в Jan и будет помнить те же занятия.",
         },
         {
             "id": "zed",
@@ -384,22 +409,102 @@ def _bins(*names: str) -> list[Path]:
     return found
 
 
-def _try_claude_cli(home: Path, launch: dict) -> None:
-    exe = shutil.which("claude")
-    if not exe:
-        return
+def _extension_binary(home: Path, folder_glob: str, names: tuple[str, ...]) -> str:
+    root = home / ".vscode" / "extensions"
+    if not root.is_dir():
+        return ""
     try:
-        subprocess.run(
-            [exe, "mcp", "add", "--transport", "stdio", "uchenik", "--", launch["command"], *launch["args"]],
-            timeout=15,
+        folders = list(root.glob(folder_glob))
+    except OSError:
+        return ""
+    for folder in folders:
+        for pattern in names:
+            try:
+                matches = [path for path in folder.glob(pattern) if path.is_file() and not path.is_symlink()]
+            except OSError:
+                continue
+            if matches:
+                return str(matches[0])
+    return ""
+
+
+def _claude_binary(home: Path) -> str:
+    found = shutil.which("claude")
+    if found:
+        return found
+    return _extension_binary(home, "anthropic.claude-code-*", ("**/claude.exe", "**/claude"))
+
+
+def _cli_env(home: Path) -> dict:
+    env = os.environ.copy()
+    env["HOME"] = str(home)
+    env["USERPROFILE"] = str(home)
+    env["NO_PROXY"] = "*"
+    return env
+
+
+def _try_claude_cli(home: Path, launch: dict) -> bool:
+    exe = _claude_binary(home)
+    if not exe:
+        return False
+    from uchenik.winquiet import run as quiet_run
+
+    try:
+        quiet_run(
+            [exe, "mcp", "add", "-s", "user", "uchenik", "--", launch["command"], *launch["args"]],
+            timeout=20,
             cwd=str(home),
+            env=_cli_env(home),
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             check=False,
         )
     except (OSError, subprocess.TimeoutExpired):
-        return
+        return False
+    return True
+
+
+def cli_sees(home: Path, program: str) -> bool | None:
+    if program == "claude":
+        exe = _claude_binary(home)
+        args = ["mcp", "list"]
+    elif program == "codex":
+        exe = shutil.which("codex") or _extension_binary(home, "openai.chatgpt-*", ("**/codex.exe", "**/codex"))
+        args = ["mcp", "list"]
+    else:
+        return None
+    if not exe:
+        return None
+    from uchenik.winquiet import run as quiet_run
+
+    try:
+        result = quiet_run(
+            [exe, *args],
+            timeout=20,
+            cwd=str(home),
+            env=_cli_env(home),
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return "uchenik" in ((result.stdout or "") + (result.stderr or "")).lower()
+
+
+_AGENT = """---
+name: uchenik
+description: Ученик на этом компьютере. Курс, вебинар и знания.
+tools: mcp__uchenik__поиск_в_знаниях, mcp__uchenik__уроки_каталога, mcp__uchenik__опись, mcp__uchenik__выжимки, mcp__uchenik__пройти_курс, mcp__uchenik__вебинар_начать, mcp__uchenik__вебинар_закончить
+---
+
+Ты Ученик. Пароль не проси и не сохраняй.
+Просят пройти курс — вызывай инструмент пройти_курс.
+Спрашивают про вебинар — вызывай выжимки и опись.
+Ищут занятие — вызывай поиск_в_знаниях.
+"""
 
 
 def _install_skill(home: Path) -> bool:
@@ -411,6 +516,27 @@ def _install_skill(home: Path) -> bool:
     if agents.is_file() and not agents.is_symlink():
         _append_section(agents)
     return True
+
+
+def _write_claude_agent(home: Path) -> None:
+    path = home / ".claude" / "agents" / "uchenik.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(_AGENT, encoding="utf-8")
+
+
+def _append_agents(path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    _append_section(path)
+
+
+def _found(home: Path, extension: str, marker: Path | None, extra: Path | None, binary: str) -> bool:
+    if _extension_ready(home, extension):
+        return True
+    if marker is not None and marker.exists():
+        return True
+    if extra is not None and extra.exists():
+        return True
+    return bool(shutil.which(binary))
 
 
 def _append_section(path: Path) -> None:
@@ -451,14 +577,70 @@ def _write_json(path: Path, payload: dict) -> None:
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
-def _write_mcp_servers(path: Path, launch: dict) -> None:
-    payload = _read_json(path)
-    servers = payload.get("mcpServers")
-    if not isinstance(servers, dict):
-        servers = {}
-    servers["uchenik"] = _server_entry(launch)
-    payload["mcpServers"] = servers
-    _write_json(path, payload)
+class _Pairs(list):
+    """Пары ключ-значение. Одинаковые ключи не схлопываются."""
+
+
+def _as_pairs(value):
+    if isinstance(value, _Pairs):
+        return value
+    if isinstance(value, dict):
+        return _Pairs((key, _as_pairs(item) if isinstance(item, dict) else item) for key, item in value.items())
+    return value
+
+
+def _load_pairs(text: str) -> _Pairs:
+    if not text.strip():
+        return _Pairs()
+    loaded = json.loads(text, object_pairs_hook=lambda pairs: _Pairs(pairs))
+    if not isinstance(loaded, _Pairs):
+        raise ValueError("json")
+    return loaded
+
+
+def _dump_pairs(value, level: int = 0) -> str:
+    if isinstance(value, _Pairs):
+        pad = "  " * level
+        lines = ["{"]
+        last = len(value) - 1
+        for index, (key, item) in enumerate(value):
+            comma = "," if index < last else ""
+            lines.append(f"{pad}  {json.dumps(key, ensure_ascii=False)}: {_dump_pairs(item, level + 1)}{comma}")
+        lines.append(pad + "}")
+        return "\n".join(lines)
+    if isinstance(value, dict):
+        return _dump_pairs(_as_pairs(value), level)
+    return json.dumps(value, ensure_ascii=False)
+
+
+def _upsert(pairs: _Pairs, key: str, value) -> None:
+    for index, (found, _) in enumerate(pairs):
+        if found == key:
+            pairs[index] = (key, value)
+            return
+    pairs.append((key, value))
+
+
+def _write_mcp_servers(path: Path, launch: dict, source_text: str | None = None) -> None:
+    if source_text is None:
+        source_text = path.read_text(encoding="utf-8") if path.exists() else ""
+    root = _load_pairs(source_text)
+    servers = None
+    for key, value in root:
+        if key == "mcpServers" and isinstance(value, _Pairs):
+            servers = value
+    if servers is None:
+        servers = _Pairs()
+        root.append(("mcpServers", servers))
+    _upsert(servers, "uchenik", _as_pairs(_server_entry(launch)))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(_dump_pairs(root) + "\n", encoding="utf-8")
+
+
+def _write_windsurf(path: Path, launch: dict) -> None:
+    _write_mcp_servers(path, launch)
+    home = path.parents[2]
+    _write_mcp_servers(home / ".config" / "devin" / "mcp_config.json", launch)
 
 
 def _write_vscode(path: Path, launch: dict) -> None:
@@ -482,18 +664,61 @@ def _write_zed(path: Path, launch: dict) -> None:
     _write_json(path, payload)
 
 
-def _apply(app_id: str, home: Path, system: str, launch: dict) -> None:
+def _extension_ready(home: Path, pattern: str) -> bool:
+    root = home / ".vscode" / "extensions"
+    try:
+        return bool(pattern) and root.is_dir() and any(root.glob(pattern))
+    except OSError:
+        return False
+
+
+def _apply(app_id: str, home: Path, system: str, launch: dict) -> bool:
     spec = _one(app_id, home, system)
     if spec is None or not spec.get("write") or spec.get("config") is None:
-        return
+        return False
     path = spec["config"]
+    original = path.read_text(encoding="utf-8") if path.is_file() and not path.is_symlink() else ""
     backup = _backup(app_id, path)
     try:
-        spec["write"](path, launch)
+        if spec["write"] is _write_mcp_servers or spec["write"] is _write_windsurf:
+            spec["write"](path, launch)
+        else:
+            spec["write"](path, launch)
+        if not _readable(spec, launch):
+            raise ValueError("unreadable")
     except (OSError, ValueError, json.JSONDecodeError):
         _restore_file(backup, path)
-        return
+        if original and not path.exists():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(original, encoding="utf-8")
+        return False
     _remember(app_id, backup, path)
+    return True
+
+
+def _readable(spec: dict, launch: dict) -> bool:
+    path = spec.get("config")
+    if path is None or not path.is_file():
+        return False
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return False
+    marker = spec.get("marker")
+    if marker and marker[0] == "toml":
+        return "[mcp_servers.uchenik]" in text and "Ученик\\" not in text and "/Ученик/" not in text
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError:
+        return False
+    key = marker[0] if marker else "mcpServers"
+    section = data.get(key)
+    if not isinstance(section, dict) or "uchenik" not in section:
+        return False
+    command = section["uchenik"].get("command")
+    if isinstance(command, dict):
+        command = command.get("path")
+    return bool(command) and "Ученик" not in str(command)
 
 
 def _strip_table(text: str, table: str) -> str:
