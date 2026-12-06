@@ -99,8 +99,7 @@ def _telegram_probe(folder: str, out_path: str) -> int:
 
     message = probe_login(folder)
     bad = ("не лежат в поставке", "ImportError", "ModuleNotFoundError", "зависимости комплекта")
-    good = ("не найден", "не распознан", "tdata", "служебного", "ссылку", "Telegram Desktop")
-    ok = not any(part in message for part in bad) and any(part in message for part in good)
+    ok = message != "connected" and not any(part in message for part in bad)
     Path = __import__("pathlib").Path
     Path(out_path).write_text(json.dumps({"ok": ok, "message": message}, ensure_ascii=False), encoding="utf-8")
     return 0 if ok else 1

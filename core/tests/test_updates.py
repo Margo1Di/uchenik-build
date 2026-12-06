@@ -23,7 +23,7 @@ class UpdateSourceTests(unittest.TestCase):
         self.calls = []
 
     def _gh(self, payload, code=0, write=None):
-        def run(argv, capture_output, text, timeout, env, check):
+        def run(argv, capture_output, text, timeout, env, check, **_extra):
             self.calls.append((argv, env))
             if write:
                 write()

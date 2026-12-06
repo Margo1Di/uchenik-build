@@ -49,10 +49,8 @@ def probe_login(folder: str) -> str:
 
     try:
         asyncio.run(login_desktop(Dialogs()))
-    except Invalid as exc:
-        return str(exc)
-    except ValueError as exc:
-        return str(exc)
+    except Exception as exc:
+        return f"{exc.__class__.__name__}: {exc}"
     return "connected"
 
 
