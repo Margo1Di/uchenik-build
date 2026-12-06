@@ -49,19 +49,19 @@ CI и локальные автотесты — это SYNTHETIC_PASS.
 | ID | Статус | Доказательство |
 |---|---|---|
 | R12, часть про запись настроек | SYNTHETIC_PASS | Перед записью показывается точная правка, без секретов из файла. Пишем только после подтверждения. Резерв и откат всех файлов карточки. `~/.claude/CLAUDE.md`, `~/AGENTS.md`, `~/.codex/AGENTS.md`, `~/.kimi-code/AGENTS.md` не меняются. Повторные ключи `C:/` и `c:/` в `~/.claude.json` сохраняются. `core/tests/test_connect.py` |
-| R17 | SYNTHETIC_PASS | Десять методов контракта, имена `[A-Za-z0-9_-]`. Мост stdio не открывает базу: задача появляется в базе запущенного ядра. `core/tests/test_mcp_stdio.py`, `probes/check-mcp-bridge.py` |
+| R17 | SYNTHETIC_PASS | Десять методов контракта, имена `[A-Za-z0-9_-]`. Мост stdio не открывает базу. `probes/check-mcp-clients.py` проверяет один `task_id` из каждой карточки. `core/tests/test_mcp_stdio.py` |
 | T06 | SYNTHETIC_PASS | `GET /v1/connect` и `GET /v1/integrations` отдают список карточек. `test_connect` |
 | T07 | SYNTHETIC_PASS | `POST` без подтверждения возвращает проект правки и ничего не пишет. Подтверждение пишет. Устаревшая правка отклоняется. `test_connect` |
 | M01 | SYNTHETIC_PASS | `uchenik_status` через мост возвращает имя, версию и `core: running` работающего ядра. Сверка версии окна — зона ядра |
 | UC15 | SYNTHETIC_PASS | Поиск через мост читает фрагмент с названием из базы ядра, не из своей. Чтение записи с источником есть в `uchenik_read`. Чужой профиль — зона защиты API |
 | UC22 | SYNTHETIC_PASS | Карточки пишут штатные файлы. Навык говорит, когда звать Ученика и когда не звать. Живая фраза в каждом клиенте на ноутбуке не прогонялась: для неё нужен вызов модели |
-| P-04 | SYNTHETIC_PASS | `probes/check-mcp-clients.py`: у каждой карточки команда из её файла отвечает `uchenik_status`. `claude mcp list` — Connected, `codex mcp list` видит uchenik. На Windows и Mac тот же шаг в CI. Живой ноутбук не прогонялся |
+| P-04 | SYNTHETIC_PASS | `probes/check-mcp-clients.py`: штатный путь Windows и Mac, `uchenik_status` командой из файла клиента, один `task_id` у всех карточек. `claude mcp list` и `codex mcp list` видят uchenik. Живой ноутбук не прогонялся |
 | BUILD-10, часть MCP | SYNTHETIC_PASS | Те же тесты, что R17. Привязка бота в окне — другая зона |
 | A12 | SYNTHETIC_PASS | Список клиентов и отрицательная инструкция в навыке. Живой отрицательный маршрут моделью не запускался |
 | G5 | SYNTHETIC_PASS | ChatGPT подключает Codex, не обычный чат. Cherry открывает `cherrystudio://mcp/install`. Сервер у Cherry ставится выключенным: включить ссылкой нельзя, подсказка одна — «Установить», затем переключатель |
-| CLIENT-VSC | SYNTHETIC_PASS | VS Code, Claude Code, Codex, Kimi: запись штатного файла и `uchenik_status` той командой, которую клиент запустит. `check-mcp-clients.py` |
-| CLIENT-DESKTOP | SYNTHETIC_PASS | Cursor, Claude Desktop, ChatGPT/Codex, Windsurf, LM Studio, Jan, Zed, Cherry: та же трасса `uchenik_status`. Окон этих программ в CI нет |
-| UC30, часть подключения | SYNTHETIC_PASS | Тот же вызов `uchenik_status` из VS Code и десктопных карточек. Урок целиком и живой ученик — не эта ветка |
+| CLIENT-VSC | SYNTHETIC_PASS | VS Code, Claude Code, Codex, Kimi пишут штатный файл без ручной правки. Установка в Program Files достаточна, папку настроек создавать не нужно. `test_windows_program_files_writes_the_official_config`, `check-mcp-clients.py` |
+| CLIENT-DESKTOP | SYNTHETIC_PASS | Cursor, Claude Desktop, ChatGPT/Codex, Windsurf, LM Studio, Jan, Zed, Cherry: тот же штатный файл и та же трасса. Cherry открывает протокол, переключатель остаётся человеку |
+| UC30, часть подключения | SYNTHETIC_PASS | Один `task_id` виден из каждой карточки (`same_task` в пробе). Урок целиком и живой ученик — не эта ветка |
 
 # Состояние зоны «кабинет и плавающее окно»
 

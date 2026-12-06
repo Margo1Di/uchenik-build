@@ -23,9 +23,53 @@ from uchenik.connect import (  # noqa: E402
     _local,
     _one,
     _support,
+    _windsurf_configs,
     _zed_settings,
     handle_request,
 )
+
+# Штатный файл, куда клиент смотрит сам. Относительно домашнего каталога.
+_OFFICIAL = {
+    "Windows": {
+        "vscode": "AppData/Roaming/Code/User/mcp.json",
+        "claude-code": ".claude.json",
+        "codex": ".codex/config.toml",
+        "kimi": ".kimi-code/mcp.json",
+        "cursor": ".cursor/mcp.json",
+        "claude-desktop": "AppData/Roaming/Claude/claude_desktop_config.json",
+        "chatgpt": ".codex/config.toml",
+        "windsurf": ".codeium/windsurf/mcp_config.json",
+        "lmstudio": ".lmstudio/mcp.json",
+        "jan": "AppData/Roaming/Jan/data/mcp_config.json",
+        "zed": "AppData/Roaming/Zed/settings.json",
+    },
+    "Darwin": {
+        "vscode": "Library/Application Support/Code/User/mcp.json",
+        "claude-code": ".claude.json",
+        "codex": ".codex/config.toml",
+        "kimi": ".kimi-code/mcp.json",
+        "cursor": ".cursor/mcp.json",
+        "claude-desktop": "Library/Application Support/Claude/claude_desktop_config.json",
+        "chatgpt": ".codex/config.toml",
+        "windsurf": ".codeium/windsurf/mcp_config.json",
+        "lmstudio": ".lmstudio/mcp.json",
+        "jan": "Library/Application Support/Jan/data/mcp_config.json",
+        "zed": ".config/zed/settings.json",
+    },
+    "Linux": {
+        "vscode": ".config/Code/User/mcp.json",
+        "claude-code": ".claude.json",
+        "codex": ".codex/config.toml",
+        "kimi": ".kimi-code/mcp.json",
+        "cursor": ".cursor/mcp.json",
+        "claude-desktop": ".config/Claude/claude_desktop_config.json",
+        "chatgpt": ".codex/config.toml",
+        "windsurf": ".codeium/windsurf/mcp_config.json",
+        "lmstudio": ".lmstudio/mcp.json",
+        "jan": ".local/share/Jan/data/mcp_config.json",
+        "zed": ".config/zed/settings.json",
+    },
+}
 
 CLIENTS = (
     "vscode",
@@ -63,6 +107,8 @@ def main() -> int:
         if result.get("status") != "completed":
             print("CONFIRM_FAIL", app_id, result.get("summary"))
             return 1
+        if not _official_written(app_id, home, system):
+            return 1
     port = _free_port()
     core = _start_core(home, port)
     try:
@@ -79,6 +125,19 @@ def main() -> int:
                 print("STATUS_FAIL", app_id, status)
                 return 1
             print("TRACE", app_id, system, "uchenik_status", status.get("version"))
+        command, extra = _client_command("vscode", home, system)
+        submitted = _call_tool(command, extra, home, "uchenik_submit_task", {"intent": "один и тот же агент"})
+        task_id = str(submitted.get("task_id") or "")
+        if not task_id or submitted.get("status") != "queued":
+            print("SUBMIT_FAIL", submitted)
+            return 1
+        for app_id in CLIENTS:
+            command, extra = _client_command(app_id, home, system)
+            seen = _call_tool(command, extra, home, "uchenik_task_status", {"task_id": task_id})
+            if seen.get("task_id") != task_id:
+                print("TASK_MISMATCH", app_id, seen)
+                return 1
+            print("TRACE", app_id, system, "same_task", task_id)
         if _lists(home) != 0:
             return 1
     finally:
@@ -136,7 +195,29 @@ def _client_command(app_id: str, home: Path, system: str) -> tuple[list[str], di
     return [str(command), *[str(item) for item in entry.get("args") or []]], dict(entry.get("env") or {})
 
 
+def _official_written(app_id: str, home: Path, system: str) -> bool:
+    if app_id == "cherry":
+        return True
+    table = _OFFICIAL.get(system) or _OFFICIAL["Linux"]
+    relative = table[app_id]
+    want = home.joinpath(*relative.split("/"))
+    spec = _one(app_id, home, system)
+    if spec["config"].resolve() != want.resolve() or not want.is_file():
+        print("PATH_FAIL", app_id, spec["config"], want)
+        return False
+    if app_id == "windsurf":
+        for path in _windsurf_configs(home, system):
+            if not path.is_file():
+                print("PATH_FAIL", "windsurf", path)
+                return False
+    return True
+
+
 def _call_status(command: list[str], extra: dict, home: Path) -> dict:
+    return _call_tool(command, extra, home, "uchenik_status", {})
+
+
+def _call_tool(command: list[str], extra: dict, home: Path, name: str, arguments: dict) -> dict:
     env = os.environ.copy()
     env.update({str(key): str(value) for key, value in extra.items()})
     env["HOME"] = str(home)
@@ -145,7 +226,7 @@ def _call_status(command: list[str], extra: dict, home: Path) -> dict:
     try:
         assert proc.stdin is not None and proc.stdout is not None
         proc.stdin.write(_line({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25"}}))
-        proc.stdin.write(_line({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "uchenik_status", "arguments": {}}}))
+        proc.stdin.write(_line({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": name, "arguments": arguments}}))
         proc.stdin.flush()
         _read(proc.stdout)
         found = _read(proc.stdout)

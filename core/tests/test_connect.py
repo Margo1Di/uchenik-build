@@ -371,6 +371,42 @@ class ConnectTests(unittest.TestCase):
 
         self.assertFalse(wait_until_gone(still, timeout=15, now=now, sleep=stuck))
 
+    def test_windows_program_files_writes_the_official_config(self):
+        previous = {key: os.environ.get(key) for key in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA", "APPDATA")}
+        os.environ["PROGRAMFILES"] = str(self.home / "PF")
+        os.environ["PROGRAMFILES(X86)"] = str(self.home / "PF86")
+        os.environ["LOCALAPPDATA"] = str(self.home / "Local")
+        os.environ["APPDATA"] = str(self.home / "Roam")
+        cases = (
+            ("Microsoft VS Code", "vscode", self.home / "Roam" / "Code" / "User" / "mcp.json"),
+            ("Claude", "claude-desktop", self.home / "Roam" / "Claude" / "claude_desktop_config.json"),
+            ("Cursor", "cursor", self.home / ".cursor" / "mcp.json"),
+            ("Windsurf", "windsurf", self.home / ".codeium" / "windsurf" / "mcp_config.json"),
+            ("LM Studio", "lmstudio", self.home / ".lmstudio" / "mcp.json"),
+            ("Jan", "jan", self.home / "Roam" / "Jan" / "data" / "mcp_config.json"),
+            ("Zed", "zed", self.home / "Roam" / "Zed" / "settings.json"),
+            ("Cherry Studio", "cherry", None),
+            ("ChatGPT", "chatgpt", self.home / ".codex" / "config.toml"),
+        )
+        try:
+            for folder, app_id, config in cases:
+                (self.home / "PF" / folder).mkdir(parents=True)
+                found = {item["id"]: item for item in list_apps(self.home, "Windows")}
+                self.assertTrue(found[app_id]["installed"], app_id)
+                prepared, result = _confirm({"id": app_id}, self.home, "Windows")
+                self.assertEqual(result["status"], "completed", result)
+                if config is not None:
+                    self.assertTrue(config.is_file(), app_id)
+                    self.assertIn(str(config), prepared["preview"])
+                else:
+                    self.assertEqual(prepared["proposal"]["files"][0]["path"], "cherrystudio://mcp/install")
+        finally:
+            for key, value in previous.items():
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
+
     def test_http_mcp_searches_without_a_model(self):
         answer = handle({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
         self.assertEqual(answer["result"]["serverInfo"]["name"], "uchenik")

@@ -924,7 +924,13 @@ def _specs(home: Path, system: str) -> list[dict]:
         {
             "id": "vscode",
             "title": "VS Code",
-            "app": _first(support / "Code", local / "Programs" / "Microsoft VS Code", Path("/Applications/Visual Studio Code.app"), *_bins("code")),
+            "app": _first(
+                support / "Code",
+                *_install_dirs("Microsoft VS Code"),
+                local / "Programs" / "Microsoft VS Code",
+                Path("/Applications/Visual Studio Code.app"),
+                *_bins("code"),
+            ),
             "config": support / "Code" / "User" / "mcp.json",
             "marker": ("servers", "uchenik"),
             "planner": "vscode",
@@ -967,7 +973,7 @@ def _specs(home: Path, system: str) -> list[dict]:
         {
             "id": "cursor",
             "title": "Cursor",
-            "app": _first(home / ".cursor", Path("/Applications/Cursor.app"), local / "Programs" / "cursor"),
+            "app": _first(home / ".cursor", *_install_dirs("Cursor", "cursor"), Path("/Applications/Cursor.app"), local / "Programs" / "cursor"),
             "config": home / ".cursor" / "mcp.json",
             "marker": ("mcpServers", "uchenik"),
             "planner": "cursor",
@@ -977,7 +983,12 @@ def _specs(home: Path, system: str) -> list[dict]:
         {
             "id": "claude-desktop",
             "title": "Claude Desktop",
-            "app": _first(support / "Claude", Path("/Applications/Claude.app")),
+            "app": _first(
+                support / "Claude",
+                *_install_dirs("Claude"),
+                local / "AnthropicClaude",
+                Path("/Applications/Claude.app"),
+            ),
             "config": support / "Claude" / "claude_desktop_config.json",
             "marker": ("mcpServers", "uchenik"),
             "planner": "claude-desktop",
@@ -988,7 +999,7 @@ def _specs(home: Path, system: str) -> list[dict]:
             "id": "chatgpt",
             "title": "ChatGPT",
             "label": "Codex в ChatGPT",
-            "app": _first(Path("/Applications/ChatGPT.app"), local / "Programs" / "ChatGPT"),
+            "app": _first(Path("/Applications/ChatGPT.app"), *_install_dirs("ChatGPT"), local / "Programs" / "ChatGPT"),
             "config": home / ".codex" / "config.toml",
             "marker": ("toml", "uchenik"),
             "planner": "chatgpt",
@@ -998,7 +1009,7 @@ def _specs(home: Path, system: str) -> list[dict]:
         {
             "id": "windsurf",
             "title": "Windsurf",
-            "app": _first(home / ".codeium" / "windsurf", Path("/Applications/Windsurf.app")),
+            "app": _first(home / ".codeium" / "windsurf", *_install_dirs("Windsurf"), Path("/Applications/Windsurf.app")),
             "config": home / ".codeium" / "windsurf" / "mcp_config.json",
             "marker": ("mcpServers", "uchenik"),
             "planner": "windsurf",
@@ -1008,7 +1019,7 @@ def _specs(home: Path, system: str) -> list[dict]:
         {
             "id": "lmstudio",
             "title": "LM Studio",
-            "app": _first(home / ".lmstudio", support / "LM Studio", Path("/Applications/LM Studio.app")),
+            "app": _first(home / ".lmstudio", *_install_dirs("LM Studio"), support / "LM Studio", Path("/Applications/LM Studio.app")),
             "config": home / ".lmstudio" / "mcp.json",
             "marker": ("mcpServers", "uchenik"),
             "planner": "lmstudio",
@@ -1018,7 +1029,12 @@ def _specs(home: Path, system: str) -> list[dict]:
         {
             "id": "cherry",
             "title": "Cherry Studio",
-            "app": _first(support / "cherry-studio", support / "Cherry Studio", Path("/Applications/Cherry Studio.app")),
+            "app": _first(
+                support / "cherry-studio",
+                support / "Cherry Studio",
+                *_install_dirs("Cherry Studio", "cherry-studio"),
+                Path("/Applications/Cherry Studio.app"),
+            ),
             "config": None,
             "marker": None,
             "planner": None,
@@ -1029,7 +1045,7 @@ def _specs(home: Path, system: str) -> list[dict]:
         {
             "id": "jan",
             "title": "Jan",
-            "app": _first(_jan_config(home, system).parents[1], home / ".jan", Path("/Applications/Jan.app")),
+            "app": _first(_jan_config(home, system).parents[1], *_install_dirs("Jan"), home / ".jan", Path("/Applications/Jan.app")),
             "config": _jan_config(home, system),
             "marker": ("mcpServers", "uchenik"),
             "planner": "jan",
@@ -1039,7 +1055,7 @@ def _specs(home: Path, system: str) -> list[dict]:
         {
             "id": "zed",
             "title": "Zed",
-            "app": _first(zed_dir, Path("/Applications/Zed.app"), *_bins("zed")),
+            "app": _first(zed_dir, *_install_dirs("Zed"), Path("/Applications/Zed.app"), *_bins("zed")),
             "config": _zed_settings(home, system),
             "marker": ("context_servers", "uchenik"),
             "planner": "zed",
@@ -1069,6 +1085,19 @@ def _config(home: Path, system: str) -> Path:
     if system == "Windows":
         return Path(os.environ.get("APPDATA") or home / "AppData" / "Roaming")
     return home / ".config"
+
+
+def _install_dirs(*names: str) -> list[Path]:
+    """Каталоги установки Windows: Local\\Programs и Program Files. На Mac список пуст."""
+    roots: list[Path] = []
+    local = os.environ.get("LOCALAPPDATA", "").strip()
+    if local:
+        roots.append(Path(local) / "Programs")
+    for key in ("PROGRAMFILES", "PROGRAMFILES(X86)"):
+        raw = os.environ.get(key, "").strip()
+        if raw:
+            roots.append(Path(raw))
+    return [root / name for root in roots for name in names]
 
 
 def _bins(*names: str) -> list[Path]:
