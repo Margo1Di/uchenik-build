@@ -21,7 +21,11 @@ from uchenik.winquiet import run as quiet_run
 INTERVAL_SECONDS = 5
 _lock = threading.Lock()
 _stop = threading.Event()
+_paused = threading.Event()
 _worker: threading.Thread | None = None
+_catalog: list[dict] = []
+_selected_id = ""
+_selected_title = ""
 
 
 def status() -> dict:
@@ -32,7 +36,62 @@ def status() -> dict:
         "saved": len(list((data_dir() / "captures").glob("urok-*.png"))) if (data_dir() / "captures").is_dir() else 0,
         "limit": None,
         "note": "",
+        "paused": _paused.is_set(),
+        "selected": _selected_id,
+        "selected_title": _selected_title,
     }
+
+
+def select_source(source_id: str) -> dict:
+    """Окно только из последнего списка системы. Своего названия не придумываю."""
+    global _selected_id, _selected_title
+    name = " ".join(str(source_id or "").split())[:80]
+    for item in _catalog:
+        if item.get("id") == name:
+            _selected_id = str(item.get("id") or "")
+            _selected_title = str(item.get("title") or "")
+            return {
+                "status": "completed",
+                "summary": f"Снимаю «{_selected_title}». Чужое окно не сохраняю.",
+                "selected": _selected_id,
+            }
+    raise ValueError("Такого окна нет. Выбери его из списка.")
+
+
+def window_title(data: bytes) -> str:
+    if not data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return ""
+    pos = 8
+    while pos + 8 <= len(data):
+        length = int.from_bytes(data[pos : pos + 4], "big")
+        kind = data[pos + 4 : pos + 8]
+        start = pos + 8
+        end = start + length
+        if end + 4 > len(data):
+            break
+        if kind == b"tEXt":
+            raw = data[start:end]
+            key, _, value = raw.partition(b"\x00")
+            if key == b"uchenik-window":
+                return value.decode("utf-8", errors="replace").strip()[:180]
+        if kind == b"IEND":
+            break
+        pos = end + 4
+    return ""
+
+
+def png_frame(title: str) -> bytes:
+    """Настоящий PNG 1×1 с подписью окна. Нужен тесту, не захвату экрана."""
+    import struct
+    import zlib
+
+    def chunk(tag: bytes, payload: bytes) -> bytes:
+        return struct.pack(">I", len(payload)) + tag + payload + struct.pack(">I", zlib.crc32(tag + payload) & 0xFFFFFFFF)
+
+    ihdr = struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0)
+    text = b"uchenik-window\x00" + title.encode("utf-8")
+    raw = zlib.compress(b"\x00\x20\x80\x40")
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"tEXt", text) + chunk(b"IDAT", raw) + chunk(b"IEND", b"")
 
 
 def grab_png() -> bytes:
@@ -66,6 +125,9 @@ def save_frame(db, data: bytes) -> dict:
         raise ValueError("Нужна картинка кадра.")
     if len(data) > 8_000_000:
         raise ValueError("Кадр слишком большой.")
+    title = window_title(bytes(data))
+    if title and _selected_title and title != _selected_title:
+        raise ValueError("Это чужое окно. Кадр не сохранён.")
     folder = data_dir() / "captures"
     folder.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
@@ -138,6 +200,10 @@ def start_recording(db_factory, grab=grab_png, interval: float = INTERVAL_SECOND
             taken = 0
             previous = ""
             while not _stop.is_set() and (limit is None or taken < limit):
+                if _paused.is_set():
+                    if _stop.wait(0.05):
+                        break
+                    continue
                 try:
                     data = grab()
                 except Exception:
@@ -168,18 +234,31 @@ def start_recording(db_factory, grab=grab_png, interval: float = INTERVAL_SECOND
     return {"status": "completed", "summary": "Запись экрана начата. Одинаковые кадры пропускаются."}
 
 
+def pause_recording() -> dict:
+    _paused.set()
+    return {"status": "completed", "summary": "Запись экрана на паузе. Новые кадры не снимаю.", "paused": True}
+
+
+def resume_recording() -> dict:
+    _paused.clear()
+    return {"status": "completed", "summary": "Запись экрана продолжена.", "paused": False}
+
+
 def stop_recording() -> dict:
     _stop.set()
+    _paused.clear()
     return {"status": "completed", "summary": "Запись экрана остановлена."}
 
 
 def list_sources(collect=None) -> dict:
     """Окна и экраны только те, что вернула система. Своих названий не добавляем."""
     collector = collect or _collect_os
+    global _catalog
     try:
         found = list(collector())
     except OSError:
-        return {"sources": [], "summary": "Список окон не снялся.", "model_called": False}
+        _catalog = []
+        return {"sources": [], "summary": "Список окон не снялся.", "model_called": False, "selected": _selected_id}
     sources = []
     for item in found:
         if not isinstance(item, dict):
@@ -189,7 +268,8 @@ def list_sources(collect=None) -> dict:
         if kind not in {"window", "screen"} or not title:
             continue
         sources.append({"kind": kind, "id": str(item.get("id") or title)[:80], "title": title[:200]})
-    return {"sources": sources, "summary": "Список снят с компьютера.", "model_called": False}
+    _catalog = sources
+    return {"sources": sources, "summary": "Список снят с компьютера.", "model_called": False, "selected": _selected_id}
 
 
 def _collect_os() -> list[dict]:

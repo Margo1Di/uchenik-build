@@ -147,6 +147,12 @@
       <div class="section">
         <h2>Вебинар</h2>
         <div class="row">
+          <label>Окно<br><select class="field" id="capture-source" aria-label="Окно урока"></select></label>
+          <button class="btn" type="button" id="capture-pick">Это окно</button>
+          <button class="btn" type="button" id="capture-pause">Пауза кадра</button>
+        </div>
+        <p id="capture-note" class="muted" role="status"></p>
+        <div class="row">
           <button class="btn primary" type="button" id="webinar-start">Я на вебинаре</button>
           <button class="btn" type="button" id="webinar-stop">Закончить</button>
           <button class="btn" type="button" data-go="outcome">После обучения</button>
@@ -198,6 +204,7 @@
       <h1>Общение</h1>
       <p>Здесь ты разговариваешь с Учеником голосом или текстом</p>
       <div class="row section">
+        <button class="btn" type="button" id="new-context">Новый разговор</button>
         <button class="btn" type="button" data-example="Что было на прошлом уроке?">Что было на прошлом уроке?</button>
         <button class="btn" type="button" data-example="Объясни, как подключить ключ">Объясни, как подключить ключ</button>
         <button class="btn" type="button" data-example="Дай домашку">Дай домашку</button>
@@ -436,6 +443,7 @@
       <button class="btn back" type="button" data-go="home">← Назад</button>
       <h1>Деятельность</h1>
       <p class="muted">Здесь видно, что я уже сделал.</p>
+      <p id="event-line" class="muted" role="status"></p>
       <div id="tasks" class="section"></div>
       <h2 class="section">Расписание</h2>
       <p class="muted">Напиши, о чём напомнить, и нажми «Поставить».</p>

@@ -95,6 +95,7 @@ def update(payload: dict) -> dict:
 
 
 def interrupt() -> dict:
+    started = time.perf_counter()
     with _LOCK:
         _sync_home()
         disk = _disk()
@@ -107,6 +108,7 @@ def interrupt() -> dict:
         found = _public(disk)
         found["stopped_playback"] = was_speaking
         found["capture_kept"] = _MEM["listening"]
+        found["latency_ms"] = round((time.perf_counter() - started) * 1000, 3)
         return found
 
 

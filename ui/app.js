@@ -14,7 +14,10 @@ function show(name) {
     link.classList.toggle("active", link.dataset.go === currentPage);
   });
   if (currentPage === "chat") loadTurns().catch((error) => banner(explain(error)));
-  if (currentPage === "activity") loadTasks().catch((error) => banner(explain(error)));
+  if (currentPage === "activity") {
+    loadTasks().catch((error) => banner(explain(error)));
+    listenEvents();
+  }
   if (currentPage === "settings") {
     loadSettings().catch((error) => banner(explain(error)));
     loadTelegram().catch((error) => banner(explain(error)));
@@ -300,7 +303,22 @@ async function loadContinue() {
   const box = document.getElementById("continue-box");
   if (!done) return;
   box.innerHTML = `<div class="grow"><h3>${escapeHtml(done.summary)}</h3><small>${escapeHtml(formatWhen(done.updated_utc))}</small></div><button class="btn" type="button" id="open-knowledge">Продолжить</button>`;
-  document.getElementById("open-knowledge").onclick = () => show("learning");
+  document.getElementById("open-knowledge").onclick = async () => {
+    try {
+      const card = await api("/v1/tasks/" + encodeURIComponent(done.id));
+      const version = card.version || (card.data && card.data.version);
+      if (!version) throw new Error("Нет версии задачи. Продолжить нельзя.");
+      const result = await api("/v1/tasks/" + encodeURIComponent(done.id) + "/resume", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Idempotency-Key": newKey() },
+        body: JSON.stringify({ expected_version: version }),
+      });
+      status(result.summary || "Продолжил задачу.");
+      show("learning");
+    } catch (error) {
+      status(error.message);
+    }
+  };
 }
 
 async function loadSettings() {
@@ -585,6 +603,18 @@ async function loadCapture() {
   const data = await api("/v1/capture");
   const box = document.getElementById("capture-status");
   if (box && !box.textContent) box.textContent = data.note;
+  const note = document.getElementById("capture-note");
+  const select = document.getElementById("capture-source");
+  if (!select) return;
+  try {
+    const listed = await api("/v1/capture/sources");
+    const sources = listed.sources || [];
+    select.innerHTML = sources.map((item) => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.title)}</option>`).join("");
+    if (listed.selected) select.value = listed.selected;
+    if (note) note.textContent = sources.length ? (listed.summary || "") : (listed.summary || "Список окон не снялся.");
+  } catch (error) {
+    if (note) note.textContent = error.message;
+  }
 }
 
 async function capture(body) {
@@ -780,8 +810,15 @@ async function loadTasks() {
       const id = button.dataset.taskOpen;
       try {
         const one = await api("/v1/tasks/" + encodeURIComponent(id));
+        let resultText = "";
+        try {
+          const result = await api("/v1/tasks/" + encodeURIComponent(id) + "/result");
+          resultText = result.summary || "";
+        } catch (error) {
+          resultText = error.message;
+        }
         const task = one.data || one.task || one;
-        button.closest("article").querySelector("p").textContent = task.detail || task.summary || "Состояние прочитано.";
+        button.closest("article").querySelector("p").textContent = [task.summary || task.detail || "Состояние прочитано.", resultText].filter(Boolean).join(" ");
       } catch (error) {
         const known = (data.tasks || []).find((item) => item.id === id);
         button.closest("article").querySelector("p").textContent = known
@@ -2576,6 +2613,59 @@ document.getElementById("kurs-pause").onclick = async () => {
     if (box) box.textContent = result.summary || "";
   } catch (error) {}
 };
+
+const newContext = document.getElementById("new-context");
+if (newContext) {
+  newContext.onclick = async () => {
+    const box = document.getElementById("voice-note");
+    try {
+      const result = await api("/v1/contexts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Idempotency-Key": newKey() },
+        body: JSON.stringify({ title: "Разговор" }),
+      });
+      if (box) box.textContent = (result.summary || "Контекст создан.") + " Номер: " + (result.context_id || result.entity_id || "");
+    } catch (error) {
+      if (box) box.textContent = error.message;
+    }
+  };
+}
+const capturePick = document.getElementById("capture-pick");
+if (capturePick) {
+  capturePick.onclick = async () => {
+    const select = document.getElementById("capture-source");
+    const note = document.getElementById("capture-note");
+    try {
+      const result = await capture({ select: select ? select.value : "screen" });
+      if (note) note.textContent = result.summary || "";
+    } catch (error) {
+      if (note) note.textContent = error.message;
+    }
+  };
+}
+const capturePause = document.getElementById("capture-pause");
+if (capturePause) {
+  capturePause.onclick = () => capture({ pause: true }).catch(() => {});
+}
+
+let eventSocket = null;
+function listenEvents() {
+  const line = document.getElementById("event-line");
+  if (!line || eventSocket) return;
+  if (!window.WebSocket) {
+    line.textContent = "Этот браузер не умеет поток событий.";
+    return;
+  }
+  const proto = location.protocol === "https:" ? "wss:" : "ws:";
+  const sock = new WebSocket(proto + "//" + location.host + "/v1/events?after_sequence=0");
+  eventSocket = sock;
+  sock.onmessage = (event) => {
+    line.textContent = String(event.data || "").slice(0, 240);
+  };
+  sock.onerror = () => {
+    line.textContent = "Поток событий не открылся. Обнови страницу.";
+  };
+}
 
 document.querySelectorAll("[data-example]").forEach((button) => {
   button.onclick = () => ask(button.dataset.example).catch((error) => voiceNote(error.message));

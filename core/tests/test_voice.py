@@ -217,6 +217,7 @@ class VoiceTests(unittest.TestCase):
         begin_speech("сейчас говорю ответ")
         found = interrupt()
         self.assertTrue(found["stopped_playback"])
+        self.assertLess(found["latency_ms"], 400)
         self.assertTrue(found["capture_kept"])
         self.assertEqual(found["state"], "listening")
         begin_speech("ещё фраза")

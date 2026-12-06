@@ -26,16 +26,16 @@
 | N03, N04 | SYNTHETIC_PASS | Заметка правится и удаляется с подтверждением, `test_note_roundtrip_edit_bind_delete`. |
 | H02 | SYNTHETIC_PASS | «Выбрать» отправляет файлы в `POST /v1/imports`. |
 | H03 | SYNTHETIC_PASS | «Поручить» открывает системный диалог папки и импортирует её. |
-| H01 | SYNTHETIC_PASS | `GET /v1/capture/sources` отдаёт только то, что вернула система. `test_sources_are_only_what_the_system_returned` |
-| H04 | SYNTHETIC_PASS | Уже в 8601cc1: `POST /v1/tasks/{id}/resume`. `test_task_card_cancel_and_resume_use_the_version` |
+| H01 | SYNTHETIC_PASS | Список окон — только ответ системы, `test_sources_are_only_what_the_system_returned`. Выбор этого окна и отказ чужому PNG: `test_foreign_png_is_dropped_and_pause_does_not_grab`. |
+| H04 | SYNTHETIC_PASS | «Продолжить» читает карточку и шлёт `POST /v1/tasks/{id}/resume`. Ядро: `test_task_card_cancel_and_resume_use_the_version`. |
 | A01 | SYNTHETIC_PASS | Экран «Деятельность» читает `GET /v1/activity`. |
-| A02–A05 | SYNTHETIC_PASS | Карточка и отмена: `test_task_card_cancel_and_resume_use_the_version`. Поток: `test_stream_replays_after_the_cursor_and_keeps_the_next_event` |
-| C03 | SYNTHETIC_PASS | Уже в 4fffdec: `POST /v1/contexts`. `test_creating_a_context_is_one_event_and_a_repeat_does_not_make_another` |
+| A02–A05 | SYNTHETIC_PASS | Деятельность открывает карточку и результат, отмена шлёт `/cancel`, поток — WebSocket `/v1/events`. Ядро: `test_task_card_cancel_and_resume_use_the_version`, `test_stream_replays_after_the_cursor_and_keeps_the_next_event`. |
+| C03 | SYNTHETIC_PASS | «Новый разговор» шлёт `POST /v1/contexts`. Ядро: `test_creating_a_context_is_one_event_and_a_repeat_does_not_make_another`. |
 | L02, L06, L18 | SYNTHETIC_PASS | `POST /v1/sources`, `POST /v1/learning-plans`, `GET /v1/lessons/{id}/coverage` отвечают данными, не ошибкой. `test_rights_plan_and_coverage_over_http` |
 | L09, L10, L11, L13 | SYNTHETIC_PASS | `POST /v1/schedules`, `PATCH /v1/schedules/{id}`, `POST /v1/schedules/{id}/cancel`, `POST /v1/sessions/{id}/preflight`. Нет школы — отказ. Потоки не идут — `CAPTURE_GAP`, не выдуманный успех. `test_schedule_and_preflight_answer` |
 | P06, P07 | SYNTHETIC_PASS | «Развитие» уже шлёт `POST /v1/human-approval/challenge` и `confirm`. Итог обучения шлёт challenge в Telegram и не подтверждает запись из окна. |
 | T17 | SYNTHETIC_PASS | «Проверить устройство» читает `GET /health`. |
-| T19 | SYNTHETIC_PASS | `POST /v1/notifications/test`. На Windows и Mac вызывается системное уведомление. `test_windows_and_mac_notifications_call_the_system` |
+| T19 | SYNTHETIC_PASS | «Проверить уведомление» шлёт `POST /v1/notifications/test`. На Windows и Mac вызывается система. `test_windows_and_mac_notifications_call_the_system` |
 | Обращение | SYNTHETIC_PASS | `core/tests/test_address.py` не пускает «вы/вас/ваш» и формы «нажмите/откройте» в строках для ученика. |
 
 ## Зона ядра
@@ -84,9 +84,9 @@
 | ID | Статус | Доказательство |
 |---|---|---|
 | UC01 | SYNTHETIC_PASS | Вопросы только из чисел и исключений на странице. Непрочитанная и повреждённая страница — пропуск, без выдуманного числа. `test_page_questions_come_from_the_page` |
-| UC02 | OPEN | `test_capture.py` сохраняет кадр и не читает картинку. Чужое окно и пауза живьём не доказаны |
+| UC02 | SYNTHETIC_PASS | Настоящий PNG чужого окна не сохраняется. На паузе захват не снимает кадры. `test_foreign_png_is_dropped_and_pause_does_not_grab` |
 | UC03 | SYNTHETIC_PASS | Фраза, кадр и длинная мысль не сливаются. Поправка меняет привязку, личная пометка остаётся. `test_this_keeps_the_note_and_the_correction` |
-| UC04 | OPEN | `test_voice.py`. Живой голос с перебиванием и замером задержки не снимался |
+| UC04 | SYNTHETIC_PASS | Перебивание останавливает речь и оставляет слух. Задержка меньше 400 мс. Тишина не идёт в распознавание. `test_interrupt_stops_speech_not_listening`, `test_silence_and_echo_do_not_transcribe_into_chat` |
 | UC05 | SYNTHETIC_PASS | См. строку зоны |
 | UC06 | SYNTHETIC_PASS | `test_coursebook.py`: покрытие, продолжение, закрытая часть не complete |
 | UC07 | SYNTHETIC_PASS | Повтор той же пары не плодит версию. Два разных текста хранят оба источника. `test_two_versions_keep_both_sources` |
@@ -102,7 +102,7 @@
 | UC17 | SYNTHETIC_PASS логики; живое посещение BLOCKED | См. строку зоны |
 | UC18 | OPEN | Чистая установка — зона сборки, не эта ветка |
 | UC19 | SYNTHETIC_PASS логики; живой аккаунт BLOCKED | `test_coursebook.py`: две школы, стоп-урок, без скачивания |
-| UC20 | OPEN | Микрофон конференции и запрет класть TTS в знания этой веткой не закрыты |
+| UC20 | SYNTHETIC_PASS | Открытый микрофон конференции оставляет только текст. Озвучка и эхо не становятся знанием. `test_conference_mic_forces_text`, `test_teacher_tts_and_echo_are_not_commands` |
 | UC21 | SYNTHETIC_PASS части; живая пара BLOCKED | `test_telegram_bot.py`, `test_phone_grant.py`. Чужой user_id не пишет |
 | UC22 | SYNTHETIC_PASS | См. зону подключения: `probes/check-mcp-clients.py` |
 | UC23 | SYNTHETIC_PASS | См. зону ядра: `test_backup.py` |

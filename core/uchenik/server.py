@@ -551,6 +551,24 @@ class Handler(BaseHTTPRequestHandler):
             if payload.get("stop"):
                 self._send(200, stop_recording())
                 return
+            if payload.get("pause"):
+                from uchenik.capture import pause_recording
+
+                self._send(200, pause_recording())
+                return
+            if payload.get("resume"):
+                from uchenik.capture import resume_recording
+
+                self._send(200, resume_recording())
+                return
+            if payload.get("select"):
+                from uchenik.capture import select_source
+
+                try:
+                    self._send(200, select_source(str(payload.get("select") or "")))
+                except ValueError as exc:
+                    self._send(400, {"error": str(exc)})
+                return
             if payload.get("start"):
                 self._send(200, start_recording(connect))
                 return
