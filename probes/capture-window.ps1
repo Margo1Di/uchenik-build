@@ -82,9 +82,9 @@ function Get-UchenikRuntime {
   $homes = @()
   if ($env:UCHENIK_HOME) { $homes += $env:UCHENIK_HOME }
   if ($env:APPDATA) { $homes += (Join-Path $env:APPDATA "Uchenik") }
-  foreach ($dataHome in $homes) {
-    $metaPath = Join-Path $dataHome "runtime\instance.json"
-    $tokenPath = Join-Path $dataHome "runtime\human.token"
+  foreach ($candidate in $homes) {
+    $metaPath = Join-Path $candidate "runtime\instance.json"
+    $tokenPath = Join-Path $candidate "runtime\human.token"
     if ((Test-Path -LiteralPath $metaPath) -and (Test-Path -LiteralPath $tokenPath)) {
       try {
         $meta = Get-Content -LiteralPath $metaPath -Raw | ConvertFrom-Json
