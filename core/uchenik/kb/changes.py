@@ -223,7 +223,8 @@ def apply_change(db, public_id: str, payload: dict, key: str, actor: str) -> dic
         real = _real_path(row["target_rel"]) if production else None
         real_shot = _snapshot(real) if real is not None else None
         dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_text(row["body"], encoding="utf-8")
+        body_bytes = row["body"].encode("utf-8")
+        dest.write_bytes(body_bytes)
         ok = _effect(row["body"])
         if not ok:
             _restore(dest, backup)
@@ -242,7 +243,7 @@ def apply_change(db, public_id: str, payload: dict, key: str, actor: str) -> dic
                 _restore(dest, backup)
                 raise KbError(403, "FORBIDDEN", "Это ссылка, а не файл агента. Не записываю.")
             real.parent.mkdir(parents=True, exist_ok=True)
-            real.write_text(row["body"], encoding="utf-8")
+            real.write_bytes(body_bytes)
             if hashlib.sha256(real.read_bytes()).hexdigest() != row["after_sha"]:
                 _restore(real, real_shot)
                 _restore(dest, backup)
@@ -439,7 +440,7 @@ def _restore(dest: Path, backup: dict) -> None:
         dest.write_bytes(base64.b64decode(backup["b64"]))
     elif backup.get("existed"):
         dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_text(backup.get("text") or "", encoding="utf-8")
+        dest.write_bytes((backup.get("text") or "").encode("utf-8"))
     elif dest.is_file() and not dest.is_symlink():
         dest.unlink()
 
