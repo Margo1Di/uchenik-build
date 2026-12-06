@@ -348,15 +348,20 @@ def _mac_profile(workspace: Path) -> str:
         "(deny default)",
         "(allow process-fork)",
         "(allow process-exec)",
+        "(allow process-exec*)",
+        "(allow process-info* (target same-sandbox))",
         "(allow signal (target same-sandbox))",
         "(allow sysctl*)",
         "(allow mach-lookup)",
         "(allow file-map-executable)",
+        # literal «/» нужен для прохода по пути и не открывает файлы ниже.
+        '(allow file-read* (literal "/"))',
         '(allow file-ioctl (literal "/dev/null"))',
         '(allow file-ioctl (literal "/dev/dtracehelper"))',
         '(allow file-read* (literal "/dev/null"))',
         '(allow file-read* (literal "/dev/urandom"))',
         '(allow file-read* (literal "/dev/random"))',
+        '(allow file-read* file-write* (subpath "/dev/fd"))',
         '(allow file-write* (literal "/dev/dtracehelper"))',
     ]
     allowed: set[str] = set()

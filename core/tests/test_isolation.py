@@ -58,6 +58,9 @@ class IsolationTests(unittest.TestCase):
         parent = os.path.dirname(real)
         self.assertNotIn(f'(allow file-read* (subpath "{parent}"))', text)
         self.assertIn(f'(allow file-read-metadata (literal "{parent}"))', text)
+        self.assertIn('(allow file-read* (literal "/"))', text)
+        self.assertNotIn('(allow file-read* (subpath "/"))', text)
+        self.assertNotIn('(allow file-read-metadata (subpath "/"))', text)
         self.assertTrue(text.strip().endswith("(deny network*)"))
 
     def test_windows_existing_profile_code_is_success_zero(self):
