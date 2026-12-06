@@ -93,6 +93,8 @@ def add_lesson(spec: dict) -> dict:
     join_close = min(start_utc + timedelta(minutes=after), end)
     items = _load()
     for other in items:
+        if other.get("state") == "cancelled":
+            continue
         if _parse(other["start_utc"]) < end and start < _parse(other["end_utc"]):
             raise ValueError("Занятия пересекаются. Второе не ставлю.")
     item = {
@@ -106,6 +108,11 @@ def add_lesson(spec: dict) -> dict:
         "state": "planned",
         "joined": False,
         "admission": "waiting",
+        "version": 1,
+        "source_id": str(spec.get("source_id") or ""),
+        "end_condition": str(spec.get("end_condition") or "once"),
+        "scope_id": str(spec.get("scope_id") or ""),
+        "budget_id": str(spec.get("budget_id") or "0"),
     }
     items.append(item)
     _save(items)
@@ -116,7 +123,7 @@ def tick(now: str | None = None) -> list[dict]:
     moment = _when(now)
     items = _load()
     for item in items:
-        if item["joined"] or item["admission"] == "denied":
+        if item.get("state") == "cancelled" or item["joined"] or item["admission"] == "denied":
             continue
         if moment > _parse(item["end_utc"]):
             item["state"] = "missed"
@@ -165,6 +172,57 @@ def claim(plan_id: str, decision: str, now: str | None = None) -> dict:
     found["admission"] = "admitted"
     found["state"] = "admitted"
     found["joined"] = True
+    _save(items)
+    return found
+
+
+def _one(plan_id: str) -> tuple[list[dict], dict]:
+    items = _load()
+    found = next((item for item in items if item["id"] == plan_id), None)
+    if found is None:
+        raise ValueError("Такого занятия нет.")
+    return items, found
+
+
+def change_lesson(plan_id: str, spec: dict) -> dict:
+    items, found = _one(plan_id)
+    if found.get("state") == "cancelled":
+        raise ValueError("Занятие уже отменено.")
+    if int(spec.get("expected_version") or 0) != int(found.get("version") or 1):
+        raise ValueError("Расписание уже изменилось.")
+    start = _aware(str(spec.get("local") or found["local"]), str(spec.get("tz") or found["tz"]), spec.get("fold"))
+    minutes = int(spec.get("minutes") or 60)
+    end = start.astimezone(timezone.utc) + timedelta(minutes=minutes)
+    for other in items:
+        if other["id"] == found["id"] or other.get("state") == "cancelled":
+            continue
+        if _parse(other["start_utc"]) < end and start.astimezone(timezone.utc) < _parse(other["end_utc"]):
+            raise ValueError("Занятия пересекаются. Второе не ставлю.")
+    before = int(found.get("join_before") or 0) if "join_before" not in spec else int(spec.get("join_before") or 0)
+    after = int(spec.get("join_after") or 15)
+    start_utc = start.astimezone(timezone.utc)
+    found["local"] = str(spec.get("local") or found["local"])
+    found["tz"] = str(spec.get("tz") or found["tz"])
+    found["start_utc"] = _stamp(start_utc)
+    found["end_utc"] = _stamp(end)
+    found["join_open_utc"] = _stamp(start_utc - timedelta(minutes=before))
+    found["join_close_utc"] = _stamp(min(start_utc + timedelta(minutes=after), end))
+    if spec.get("end_condition"):
+        found["end_condition"] = str(spec["end_condition"])
+    found["version"] = int(found.get("version") or 1) + 1
+    _save(items)
+    return found
+
+
+def cancel_lesson(plan_id: str, expected_version: int) -> dict:
+    items, found = _one(plan_id)
+    if int(expected_version) != int(found.get("version") or 1):
+        raise ValueError("Расписание уже изменилось.")
+    if found.get("state") == "cancelled":
+        raise ValueError("Занятие уже отменено.")
+    found["state"] = "cancelled"
+    found["joined"] = False
+    found["version"] = int(found.get("version") or 1) + 1
     _save(items)
     return found
 

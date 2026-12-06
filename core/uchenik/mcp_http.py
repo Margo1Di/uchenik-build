@@ -180,7 +180,22 @@ def _status() -> dict:
     }
 
 
+def _access(arguments: dict) -> str | None:
+    profile = arguments.get("profile")
+    if profile is None:
+        return None
+    if not isinstance(profile, dict):
+        raise KbError(403, "SOURCE_FORBIDDEN", "Профиль доступа записан непонятно.")
+    effects = set(profile.get("effects") or [])
+    if "raw" in effects or "read" in effects:
+        return "raw"
+    if "derived" in effects:
+        return "derived"
+    raise KbError(403, "SOURCE_FORBIDDEN", "Нет права читать это знание.")
+
+
 def _search(arguments: dict) -> dict:
+    access = _access(arguments)
     query = str(arguments.get("query") or "")
     kind, origin = _filters(arguments.get("filters"))
     limit = arguments.get("limit") if isinstance(arguments.get("limit"), int) and not isinstance(arguments.get("limit"), bool) else 8
@@ -192,10 +207,12 @@ def _search(arguments: dict) -> dict:
         found = list_articles(db, query, kind, origin, limit, cursor)
     finally:
         db.close()
-    compact = [
-        {"id": item["id"], "title": item["title"], "kind": item["kind_label"], "source": item["source_label"], "version": item["version"]}
-        for item in found["articles"]
-    ]
+    compact = []
+    for item in found["articles"]:
+        row = {"id": item["id"], "title": item["title"], "kind": item["kind_label"], "source": item["source_label"], "version": item["version"]}
+        if access == "raw":
+            row["body"] = item.get("lead") or ""
+        compact.append(row)
     return {
         "model_called": False,
         "hits": hits,
@@ -206,6 +223,7 @@ def _search(arguments: dict) -> dict:
 
 
 def _read(arguments: dict) -> dict:
+    access = _access(arguments)
     version = arguments.get("version") or None
     db = connect()
     try:
@@ -216,16 +234,21 @@ def _read(arguments: dict) -> dict:
         )
     finally:
         db.close()
-    return {
+    result = {
         "model_called": False,
         "id": article["id"],
         "version": article["version"],
         "title": article["title"],
         "source": article["source_label"],
-        "body": article["body"],
+        "body": "" if access == "derived" else article["body"],
         "uncertainty": article["uncertainty"],
         "links": [{"id": item["id"], "title": item["title"], "kind": item["kind_label"]} for item in article["links"]],
     }
+    if access == "derived":
+        result["derived"] = True
+    elif access == "raw":
+        result["raw"] = True
+    return result
 
 
 def _dialog(arguments: dict) -> dict:

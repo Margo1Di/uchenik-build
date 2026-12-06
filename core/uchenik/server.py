@@ -31,6 +31,7 @@ from uchenik.events import handle_get as events_get
 from uchenik.kb.errors import KbError, fail_body
 from uchenik.kb.http import handle_get, handle_post
 from uchenik.learning_http import try_get as learning_get
+from uchenik.learning_http import learning_patch
 from uchenik.learning_http import try_post as learning_post
 from uchenik.store import connect, list_documents, list_tasks, list_turns
 from uchenik.telegram_face import post as telegram_post
@@ -135,7 +136,9 @@ class Handler(BaseHTTPRequestHandler):
             path in {"/v1/settings", "/v1/connect", "/v1/backup", "/v1/notifications/test", "/v1/contexts"}
             or path.startswith("/v1/human-approval")
             or path.startswith("/v1/runtime")
-            or path in {"/v1/webinar/plan", "/v1/ledger"}
+            or path in {"/v1/webinar/plan", "/v1/ledger", "/v1/schedules"}
+            or path.startswith("/v1/schedules/")
+            or "/preflight" in path
             or "/revoke" in path
         )
         if human_only:
@@ -245,6 +248,21 @@ class Handler(BaseHTTPRequestHandler):
             self._send(task[0], task[1])
             return
         self._static(parsed.path)
+
+    def do_PATCH(self) -> None:  # noqa: N802
+        if not self._guard():
+            return
+        parsed = urlparse(self.path)
+        try:
+            payload = self._read_json()
+        except (ValueError, UnicodeError, json.JSONDecodeError) as exc:
+            code = 413 if str(exc) == "too large" else 400
+            text = "Запрос слишком большой." if code == 413 else "Не понял запрос."
+            self._send(code, {"error": text})
+            return
+        if learning_patch(self, parsed, payload):
+            return
+        self._send(404, {"error": "Нет такой команды."})
 
     def do_POST(self) -> None:  # noqa: N802
         if not self._guard():

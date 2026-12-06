@@ -109,6 +109,32 @@ def create_plan(db, payload: dict, key: str, actor: str) -> dict:
     return mutate(db, "plan.create:" + str(payload.get("source_id") or ""), key, payload, work)
 
 
+def judge_streams(session_id: str, *, allowed: bool, hearing: bool, seeing: bool) -> dict:
+    if not allowed:
+        raise KbError(403, "PERMISSION_REQUIRED", "Нет разрешения снимать занятие.")
+    if not hearing and not seeing:
+        raise KbError(409, "CAPTURE_GAP", "Потоки ещё не идут. Занятие не считаю начатым.")
+    return {"session_id": session_id, "hear": hearing, "see": seeing, "model_called": False}
+
+
+def preflight_session(db, session_id: str) -> dict:
+    source = db.execute("SELECT * FROM learning_sources WHERE id=?", (session_id,)).fetchone()
+    if source is None:
+        raise KbError(404, "NOT_FOUND", "Такого занятия нет.")
+    rights = rights_for(db, source["origin"])
+    allowed = bool(rights and "capture" in set(rights.get("effects") or []))
+    from uchenik.capture import status as capture_status
+    from uchenik.loopback import sound_status
+
+    hearing = bool(sound_status().get("hear"))
+    try:
+        seeing = bool(capture_status().get("running"))
+    except Exception:
+        seeing = False
+    data = judge_streams(session_id, allowed=allowed, hearing=hearing, seeing=seeing)
+    return ok_body("Потоки проверены.", data, entity_id=session_id, version=1)
+
+
 def rights_for(db, origin: str) -> dict | None:
     try:
         key = _origin(origin)

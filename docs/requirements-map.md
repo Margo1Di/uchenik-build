@@ -31,7 +31,8 @@
 | A01 | SYNTHETIC_PASS | Экран «Деятельность» читает `GET /v1/activity`. |
 | A02–A05 | OPEN | Список задач показывает состояние и номер. Карточка и отмена вызывают `/v1/tasks/{id}` и `/cancel`; пока ядро отвечает ошибкой, она показывается как есть. Потока событий нет. |
 | C03 | OPEN | Отдельных контекстов диалога в ядре нет. |
-| L02, L06, L09–L11, L13, L18 | OPEN | Контракт в `docs/LEARNING-API.md`. Экран «После обучения» вызывает его. Ручек курса на этой ветке нет: ответ ядра показывается без подмены. |
+| L02, L06, L18 | SYNTHETIC_PASS | `POST /v1/sources`, `POST /v1/learning-plans`, `GET /v1/lessons/{id}/coverage` отвечают данными, не ошибкой. `test_rights_plan_and_coverage_over_http` |
+| L09, L10, L11, L13 | SYNTHETIC_PASS | `POST /v1/schedules`, `PATCH /v1/schedules/{id}`, `POST /v1/schedules/{id}/cancel`, `POST /v1/sessions/{id}/preflight`. Нет школы — отказ. Потоки не идут — `CAPTURE_GAP`, не выдуманный успех. `test_schedule_and_preflight_answer` |
 | P06, P07 | SYNTHETIC_PASS | «Развитие» уже шлёт `POST /v1/human-approval/challenge` и `confirm`. Итог обучения шлёт challenge в Telegram и не подтверждает запись из окна. |
 | T17 | SYNTHETIC_PASS | «Проверить устройство» читает `GET /health`. |
 | T19 | OPEN | «Проверить уведомление» вызывает `POST /v1/notifications/test`. Ручки нет, ошибка честная. |
@@ -78,13 +79,13 @@
 
 | ID | Статус | Доказательство |
 |---|---|---|
-| UC01 | OPEN | Контрольный документ с вопросами по странице этой веткой не собирался |
+| UC01 | SYNTHETIC_PASS | Вопросы только из чисел и исключений на странице. Непрочитанная и повреждённая страница — пропуск, без выдуманного числа. `test_page_questions_come_from_the_page` |
 | UC02 | OPEN | `test_capture.py` сохраняет кадр и не читает картинку. Чужое окно и пауза живьём не доказаны |
-| UC03 | OPEN | Заметки есть у зоны интерфейса. Разные «это» и поправка этой веткой не закрывались |
+| UC03 | SYNTHETIC_PASS | Фраза, кадр и длинная мысль не сливаются. Поправка меняет привязку, личная пометка остаётся. `test_this_keeps_the_note_and_the_correction` |
 | UC04 | OPEN | `test_voice.py`. Живой голос с перебиванием и замером задержки не снимался |
 | UC05 | SYNTHETIC_PASS | См. строку зоны |
 | UC06 | SYNTHETIC_PASS | `test_coursebook.py`: покрытие, продолжение, закрытая часть не complete |
-| UC07 | OPEN | Несколько версий одного знания с provenance обеих позиций нет |
+| UC07 | SYNTHETIC_PASS | Повтор той же пары не плодит версию. Два разных текста хранят оба источника. `test_two_versions_keep_both_sources` |
 | UC08 | SYNTHETIC_PASS | `test_practice_jail.py`, `test_isolation.py` |
 | UC09 | SYNTHETIC_PASS локально; независимый оценщик BLOCKED | Сравнение baseline и навыка без модели. `test_practice_jail.py` |
 | UC10 | SYNTHETIC_PASS | `test_agents.py` |
@@ -92,7 +93,7 @@
 | UC12 | SYNTHETIC_PASS | `test_phone_grant.py` |
 | UC13 | SYNTHETIC_PASS | См. зону ядра: `recover_tasks`, повтор аренды. Эта ветка не трогала |
 | UC14 | OPEN | Платных вызовов нет, cap=0. Полный разбор 401/429/503 по всем путям не делался |
-| UC15 | OPEN | Вызов другим агентом с пагинацией и правами raw/derived не доказан |
+| UC15 | SYNTHETIC_PASS | MCP `uchenik_search` / `uchenik_read`: страница по cursor, raw с текстом, derived без текста, пустой профиль — отказ. `test_mcp_pages_raw_and_derived` |
 | UC16 | OPEN | Сквозной путь кабинет → Telegram → VS Code с одним task id нет |
 | UC17 | SYNTHETIC_PASS логики; живое посещение BLOCKED | См. строку зоны |
 | UC18 | OPEN | Чистая установка — зона сборки, не эта ветка |
