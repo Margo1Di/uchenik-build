@@ -111,7 +111,8 @@ class ShtirlitsLoginTests(unittest.IsolatedAsyncioTestCase):
     def test_screen_has_their_button_and_no_botfather(self):
         html = (ROOT / "ui" / "index.html").read_text(encoding="utf-8")
         self.assertIn("Подключить Telegram", html)
-        self.assertNotIn("BotFather", html)
+        self.assertIn("@BotFather", html)
+        self.assertIn("/newbot", html)
         self.assertNotIn("Номер приложения", html)
         self.assertNotIn("tg-token", html)
 

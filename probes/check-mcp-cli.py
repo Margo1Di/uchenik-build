@@ -100,8 +100,10 @@ def main() -> int:
             print("CLI_FAILED", program, exc.__class__.__name__)
             return 1
         text = (done.stdout or "") + (done.stderr or "")
+        print(f"{program.upper()}_MCP_LIST")
+        print(text)
         if "uchenik" not in text.lower():
-            print("CLI_NO_UCHENIK", program, text[-500:])
+            print("CLI_NO_UCHENIK", program)
             return 1
         print("CLI_OK", program)
     print("MCP_OK")

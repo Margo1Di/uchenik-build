@@ -573,6 +573,15 @@ function renderTelegram(data) {
   telegramPlanVersion = data.plan && data.plan.version ? data.plan.version : 0;
   const source = document.getElementById("telegram-status");
   if (source && !source.dataset.hold) source.textContent = data.note || "";
+  const botNote = document.getElementById("tg-bot-note");
+  const bot = data.bot || {};
+  if (botNote && !botNote.dataset.hold) {
+    if (bot.pairing && bot.pairing_code) {
+      botNote.textContent = "Открой бота и нажми Start или отправь код " + bot.pairing_code + ". Ответы только тебе, в том же разговоре, что окно «Учимся вместе».";
+    } else if (bot.connected) {
+      botNote.textContent = "Бот привязан. Вопрос с телефона попадёт в тот же разговор.";
+    }
+  }
   const plan = document.getElementById("tg-plan");
   if (plan) {
     const chosen = (data.plan && data.plan.sources) || [];
@@ -587,6 +596,26 @@ async function loadTelegram() {
   const data = await api("/v1/telegram");
   renderTelegram(data);
 }
+
+document.getElementById("tg-bot-save").onclick = async () => {
+  const note = document.getElementById("tg-bot-note");
+  const field = document.getElementById("tg-bot-token");
+  const token = field.value;
+  field.value = "";
+  note.dataset.hold = "1";
+  try {
+    const result = await api("/v1/telegram", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ bot_token: token }),
+    });
+    delete note.dataset.hold;
+    renderTelegram(result);
+  } catch (error) {
+    delete note.dataset.hold;
+    note.textContent = error.message;
+  }
+};
 
 document.getElementById("tg-connect").onclick = async () => {
   const box = document.getElementById("telegram-status");
