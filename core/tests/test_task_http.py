@@ -38,6 +38,7 @@ class TaskHttpTests(unittest.TestCase):
         task_id = created["task_id"]
         card = self._json("GET", f"/v1/tasks/{task_id}")
         self.assertEqual(card[0], 200)
+        self.assertEqual(card[2].get("Connection"), "close")
         self.assertEqual(card[1]["status"], "queued")
         self.assertEqual(card[1]["version"], 1)
         self.assertEqual(card[1]["detail"], card[1]["summary"])
@@ -98,6 +99,6 @@ class TaskHttpTests(unittest.TestCase):
             request.add_header("Authorization", "Bearer " + chosen)
         try:
             with urllib.request.urlopen(request, timeout=5) as response:
-                return response.status, json.loads(response.read().decode("utf-8"))
+                return response.status, json.loads(response.read().decode("utf-8")), dict(response.headers)
         except urllib.error.HTTPError as exc:
-            return exc.code, json.loads(exc.read().decode("utf-8"))
+            return exc.code, json.loads(exc.read().decode("utf-8")), dict(exc.headers)
