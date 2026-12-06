@@ -209,7 +209,6 @@ jobs:
           PYTHONPATH: core
           UCHENIK_SKIP_LIVE_BROWSER: "1"
       - name: Live MCP list for Claude Code and Codex
-        if: matrix.os == 'windows-latest'
         shell: bash
         run: |
           set -euo pipefail
@@ -276,6 +275,7 @@ jobs:
           wav="${GITHUB_WORKSPACE}/core/tests/fixtures/ru-short.wav"
           if command -v cygpath >/dev/null; then profile="$(cygpath -w "$profile")"; wav="$(cygpath -w "$wav")"; fi
           python3 probes/check-frozen.py "$frozen_bin" "$profile" "$wav"
+          python3 probes/check-mcp-bridge.py "$frozen_bin"
           mkdir -p src-tauri/binaries
           if [ "${{ matrix.os }}" = "windows-latest" ]; then
             cp dist/uchenik-core.exe "src-tauri/binaries/uchenik-core-${{ matrix.target }}.exe"

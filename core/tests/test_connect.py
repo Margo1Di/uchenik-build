@@ -8,20 +8,40 @@ from pathlib import Path
 
 os.environ.setdefault("UCHENIK_HOME", tempfile.mkdtemp(prefix="uchenik-connect-"))
 
-from uchenik.connect import cli_sees, connect_app, connect_vscode_bundle, list_apps, snippet, undo_app  # noqa: E402
+from uchenik.connect import cli_sees, handle_request, list_apps, snippet  # noqa: E402
+from uchenik.mcp_http import handle  # noqa: E402
 
 
 def _extensions(home: Path) -> None:
     root = home / ".vscode" / "extensions"
     for name in ("anthropic.claude-code-9", "openai.chatgpt-9", "moonshot-ai.kimi-code-9"):
         (root / name).mkdir(parents=True, exist_ok=True)
-from uchenik.mcp_http import handle  # noqa: E402
+
+
+def _confirm(payload: dict, home: Path, system: str = "Darwin") -> tuple[dict, dict]:
+    prepared = handle_request(payload, home, system)
+    if prepared["status"] != "needs_confirm":
+        return prepared, prepared
+    body = dict(payload)
+    body["confirm"] = prepared["preview_id"]
+    return prepared, handle_request(body, home, system)
+
+
+def _globals(home: Path) -> dict[Path, bytes]:
+    kept = {}
+    for relative in ("AGENTS.md", ".claude/CLAUDE.md", ".codex/AGENTS.md", ".kimi-code/AGENTS.md"):
+        path = home / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("KEEP-GLOBAL\n", encoding="utf-8")
+        kept[path] = path.read_bytes()
+    return kept
 
 
 class ConnectTests(unittest.TestCase):
     def setUp(self):
         self.home = Path(tempfile.mkdtemp(prefix="uchenik-home-"))
         os.environ["UCHENIK_HOME"] = tempfile.mkdtemp(prefix="uchenik-data-")
+        os.environ["UCHENIK_SKIP_OPEN"] = "1"
 
     def test_vscode_backup_and_undo_keep_other_servers(self):
         folder = self.home / "Library" / "Application Support" / "Code"
@@ -29,110 +49,142 @@ class ConnectTests(unittest.TestCase):
         config = folder / "User" / "mcp.json"
         config.parent.mkdir(parents=True)
         config.write_text(json.dumps({"servers": {"other": {"command": "keep"}}}), encoding="utf-8")
+        before = config.read_text(encoding="utf-8")
+        prepared = handle_request({"id": "vscode"}, self.home, "Darwin")
+        self.assertEqual(prepared["status"], "needs_confirm", prepared)
+        self.assertEqual(config.read_text(encoding="utf-8"), before)
+        result = handle_request({"id": "vscode", "confirm": prepared["preview_id"]}, self.home, "Darwin")
         found = {item["id"]: item for item in list_apps(self.home, "Darwin")}
         self.assertTrue(found["vscode"]["installed"])
-        self.assertFalse(found["chatgpt"]["can_write"])
+        self.assertTrue(found["cherry"]["can_connect"])
+        self.assertIn("Install", found["cherry"]["plain"])
+        self.assertTrue(found["chatgpt"]["can_connect"])
+        self.assertIn("Обычный чат ChatGPT", found["chatgpt"]["plain"])
         for item in found.values():
             self.assertNotIn("~/", item["plain"])
             self.assertNotIn("mcp.json", item["plain"])
             self.assertNotIn(".toml", item["plain"])
+            self.assertNotIn("скопир", item["plain"].lower())
         self.assertIn("127.0.0.1", snippet()["http"])
         self.assertNotIn("0.0.0.0", snippet()["http"] + snippet()["stdio"])
-        result = connect_app("vscode", self.home, "Darwin")
-        self.assertEqual(result["status"], "completed")
+        self.assertEqual(result["status"], "completed", result)
+        self.assertIn("Открой VS Code", result["summary"])
+        self.assertNotIn("SECRET", prepared["preview"])
         saved = json.loads(config.read_text(encoding="utf-8"))
         self.assertEqual(saved["servers"]["other"]["command"], "keep")
-        self.assertIn("uchenik", saved["servers"])
-        undone = undo_app("vscode", self.home, "Darwin")
+        self.assertEqual(saved["servers"]["uchenik"]["type"], "stdio")
+        undone = handle_request({"id": "vscode", "undo": True}, self.home, "Darwin")
         self.assertEqual(undone["status"], "completed")
+        self.assertIn("Открой", undone["summary"])
         restored = json.loads(config.read_text(encoding="utf-8"))
         self.assertNotIn("uchenik", restored["servers"])
         self.assertEqual(restored["servers"]["other"]["command"], "keep")
 
-    def test_vscode_button_keeps_other_servers_and_writes_skill(self):
+    def test_vscode_button_does_not_touch_global_instructions(self):
         folder = self.home / "Library" / "Application Support" / "Code" / "User"
         folder.mkdir(parents=True)
         _extensions(self.home)
         config = folder / "mcp.json"
         config.write_text(json.dumps({"servers": {"other": {"command": "keep"}}}), encoding="utf-8")
         claude = self.home / ".claude.json"
-        claude.write_text(json.dumps({"mcpServers": {"foreign": {"command": "stay"}}}), encoding="utf-8")
-        agents = self.home / "AGENTS.md"
-        agents.write_text("# Своё\n", encoding="utf-8")
-        result = connect_vscode_bundle(self.home, "Darwin")
-        self.assertEqual(result["status"], "completed")
+        claude.write_text(json.dumps({"mcpServers": {"foreign": {"command": "stay"}}, "oauth": "SECRET-TOKEN-VALUE"}), encoding="utf-8")
+        kept = _globals(self.home)
+        prepared, result = _confirm({"vscode": True}, self.home)
+        self.assertEqual(result["status"], "completed", result)
+        self.assertNotIn("SECRET-TOKEN-VALUE", prepared["preview"])
+        self.assertNotIn("SECRET-TOKEN-VALUE", json.dumps(prepared["proposal"], ensure_ascii=False))
         saved = json.loads(config.read_text(encoding="utf-8"))
         self.assertEqual(saved["servers"]["other"]["command"], "keep")
         self.assertIn("uchenik", saved["servers"])
         claude_saved = json.loads(claude.read_text(encoding="utf-8"))
         self.assertEqual(claude_saved["mcpServers"]["foreign"]["command"], "stay")
+        self.assertEqual(claude_saved["oauth"], "SECRET-TOKEN-VALUE")
         self.assertIn("uchenik", claude_saved["mcpServers"])
-        self.assertTrue((self.home / ".claude" / "skills" / "uchenik" / "SKILL.md").is_file())
-        text = agents.read_text(encoding="utf-8")
-        self.assertIn("# Своё", text)
-        self.assertIn("Ученик, пройди курс", text)
-        self.assertNotIn("0.0.0.0", result["summary"])
-        self.assertIn("Перезапусти VS Code", result["summary"])
+        skill = (self.home / ".claude" / "skills" / "uchenik" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("uchenik_open_course", skill)
+        self.assertIn("Не вызывай", skill)
+        self.assertNotIn("пройти_курс", skill)
+        self.assertNotIn("поиск_в_знаниях", skill)
+        for path, blob in kept.items():
+            self.assertEqual(path.read_bytes(), blob, str(path))
+        self.assertIn("Открой", result["summary"])
         toml = (self.home / ".codex" / "config.toml").read_text(encoding="utf-8")
         self.assertIn("[mcp_servers.uchenik]", toml)
+        self.assertNotIn("AGENTS.md", toml)
         kimi = json.loads((self.home / ".kimi-code" / "mcp.json").read_text(encoding="utf-8"))
         self.assertIn("uchenik", kimi["mcpServers"])
         agent = (self.home / ".claude" / "agents" / "uchenik.md").read_text(encoding="utf-8")
         self.assertIn("name: uchenik", agent)
-        self.assertIn("mcp__uchenik__", agent)
+        self.assertIn("mcp__uchenik__uchenik_search", agent)
+        self.assertNotIn("пройти_курс", agent)
+        undone = handle_request({"id": "claude-code", "undo": True}, self.home, "Darwin")
+        self.assertEqual(undone["status"], "completed")
+        restored = json.loads(claude.read_text(encoding="utf-8"))
+        self.assertNotIn("uchenik", restored["mcpServers"])
+        self.assertEqual(restored["oauth"], "SECRET-TOKEN-VALUE")
+        self.assertFalse((self.home / ".claude" / "agents" / "uchenik.md").exists())
+        self.assertFalse((self.home / ".claude" / "skills" / "uchenik" / "SKILL.md").exists())
+        for path, blob in kept.items():
+            self.assertEqual(path.read_bytes(), blob, str(path))
 
-    def test_button_replaces_old_uchenik_path_and_keeps_other_json(self):
+    def test_button_replaces_old_path_and_keeps_duplicate_project_keys(self):
         folder = self.home / "Library" / "Application Support" / "Code"
         folder.mkdir(parents=True)
         _extensions(self.home)
         claude = self.home / ".claude.json"
-        claude.write_text(
-            json.dumps(
-                {
-                    "user": "keep-me",
-                    "mcpServers": {
-                        "foreign": {"command": "stay"},
-                        "uchenik": {
-                            "command": r"C:\Users\marga\AppData\Local\Ученик\uchenik-core.exe",
-                            "args": ["mcp"],
-                        },
-                    },
-                },
-                ensure_ascii=False,
-            ),
-            encoding="utf-8",
-        )
+        raw = '{"history":[{"a":1}],"C:/proj":{"a":1},"c:/proj":{"a":2},"user":"keep-me","mcpServers":{"foreign":{"command":"stay"},"uchenik":{"command":"C:\\\\Users\\\\marga\\\\AppData\\\\Local\\\\Ученик\\\\uchenik-core.exe","args":["mcp"]}}}'
+        claude.write_text(raw, encoding="utf-8")
         codex = self.home / ".codex" / "config.toml"
         codex.parent.mkdir(parents=True)
         codex.write_text(
             "[keep]\ny = 1\n\n[mcp_servers.uchenik]\ncommand = \"C:\\\\Users\\\\marga\\\\AppData\\\\Local\\\\Ученик\\\\uchenik-core.exe\"\nargs = [\"mcp\"]\n\n[other]\nx = 2\n",
             encoding="utf-8",
         )
-        result = connect_vscode_bundle(self.home, "Darwin")
-        self.assertEqual(result["status"], "completed")
-        saved = json.loads(claude.read_text(encoding="utf-8"))
+        prepared, result = _confirm({"vscode": True}, self.home)
+        self.assertEqual(result["status"], "completed", result)
+        self.assertNotIn("Local\\\\Ученик", prepared["preview"])
+        text = claude.read_text(encoding="utf-8")
+        self.assertIn("C:/proj", text)
+        self.assertIn("c:/proj", text)
+        saved = json.loads(text)
         self.assertEqual(saved["user"], "keep-me")
+        self.assertEqual(saved["history"][0]["a"], 1)
         self.assertEqual(saved["mcpServers"]["foreign"]["command"], "stay")
-        command = saved["mcpServers"]["uchenik"]["command"]
-        self.assertNotIn("Ученик", command)
-        self.assertTrue((self.home / ".claude" / "skills" / "uchenik" / "SKILL.md").is_file())
+        self.assertNotIn("Ученик", saved["mcpServers"]["uchenik"]["command"])
         toml = codex.read_text(encoding="utf-8")
         self.assertIn("[keep]", toml)
         self.assertIn("[other]", toml)
-        self.assertEqual(toml.count("[mcp_servers.uchenik]"), 1)
+        self.assertEqual(sum(1 for line in toml.splitlines() if line.strip() == "[mcp_servers.uchenik]"), 1)
         self.assertNotIn("Ученик", toml)
-        self.assertIn("Перезапусти VS Code", result["summary"])
+        self.assertIn("Открой", result["summary"])
 
-    def test_button_creates_claude_json_when_it_was_missing(self):
+    def test_prepare_does_not_write_and_stale_confirm_is_refused(self):
+        _extensions(self.home)
+        (self.home / ".claude").mkdir()
+        claude = self.home / ".claude.json"
+        claude.write_text('{"user":"keep"}\n', encoding="utf-8")
+        prepared = handle_request({"id": "claude-code"}, self.home, "Darwin")
+        self.assertEqual(prepared["status"], "needs_confirm")
+        self.assertEqual(claude.read_text(encoding="utf-8"), '{"user":"keep"}\n')
+        self.assertFalse((self.home / ".claude" / "agents" / "uchenik.md").exists())
+        claude.write_text('{"user":"changed"}\n', encoding="utf-8")
+        refused = handle_request({"id": "claude-code", "confirm": prepared["preview_id"]}, self.home, "Darwin")
+        self.assertEqual(refused["status"], "failed")
+        self.assertNotIn("uchenik", claude.read_text(encoding="utf-8"))
+        self.assertFalse((self.home / "AGENTS.md").exists())
+        self.assertFalse((self.home / ".claude" / "CLAUDE.md").exists())
+        self.assertFalse((self.home / ".codex" / "AGENTS.md").exists())
+
+    def test_button_creates_configs_and_cli_list_when_present(self):
         folder = self.home / "Library" / "Application Support" / "Code"
         folder.mkdir(parents=True)
         _extensions(self.home)
-        result = connect_vscode_bundle(self.home, "Darwin")
+        prepared, result = _confirm({"vscode": True}, self.home)
         saved = json.loads((self.home / ".claude.json").read_text(encoding="utf-8"))
         self.assertEqual(saved["mcpServers"]["uchenik"]["args"][-1], "mcp")
-        self.assertTrue((self.home / ".claude" / "skills" / "uchenik" / "SKILL.md").is_file())
+        self.assertIn("uchenik_search", prepared["preview"])
         self.assertIn("[mcp_servers.uchenik]", (self.home / ".codex" / "config.toml").read_text(encoding="utf-8"))
-        self.assertIn("Перезапусти VS Code", result["summary"])
+        self.assertIn("Открой", result["summary"])
         self.assertTrue((self.home / ".claude" / "agents" / "uchenik.md").is_file())
         seen = cli_sees(self.home, "claude")
         if seen is not None:
@@ -141,11 +193,11 @@ class ConnectTests(unittest.TestCase):
         if seen_codex is not None:
             self.assertTrue(seen_codex)
 
-    def test_duplicate_keys_survive_and_every_card_writes(self):
-        raw = '{"C:/proj":{"a":1},"c:/proj":{"a":2},"mcpServers":{"foreign":{"command":"stay"}}}'
+    def test_every_writable_card_and_honest_unsupported(self):
         ids = ["claude-code", "cursor", "claude-desktop", "windsurf", "lmstudio", "jan", "zed", "codex", "kimi", "vscode"]
         for app_id in ids:
             home = Path(tempfile.mkdtemp(prefix="uchenik-card-"))
+            os.environ["UCHENIK_HOME"] = tempfile.mkdtemp(prefix="uchenik-card-data-")
             _extensions(home)
             (home / "Library" / "Application Support" / "Code").mkdir(parents=True)
             (home / ".claude").mkdir()
@@ -158,25 +210,128 @@ class ConnectTests(unittest.TestCase):
             (home / "Library" / "Application Support" / "Jan").mkdir(parents=True)
             (home / ".config" / "zed").mkdir(parents=True)
             if app_id == "claude-code":
-                (home / ".claude.json").write_text(raw, encoding="utf-8")
-            result = connect_app(app_id, home, "Darwin")
-            self.assertEqual(result["status"], "completed", app_id)
-            self.assertIn("Перезапусти", result["summary"])
+                (home / ".claude.json").write_text(
+                    '{"C:/proj":{"a":1},"c:/proj":{"a":2},"mcpServers":{"foreign":{"command":"stay"}}}',
+                    encoding="utf-8",
+                )
+            prepared, result = _confirm({"id": app_id}, home)
+            self.assertEqual(prepared["status"], "needs_confirm", app_id)
+            self.assertEqual(result["status"], "completed", result)
+            self.assertIn("Открой", result["summary"])
+            if app_id == "windsurf":
+                editor = json.loads((home / ".codeium" / "windsurf" / "mcp_config.json").read_text(encoding="utf-8"))
+                cascade = json.loads((home / ".config" / "devin" / "mcp_config.json").read_text(encoding="utf-8"))
+                self.assertIn("uchenik", editor["mcpServers"])
+                self.assertIn("uchenik", cascade["mcpServers"])
+            if app_id == "jan":
+                jan = json.loads((home / "Library" / "Application Support" / "Jan" / "data" / "mcp_config.json").read_text(encoding="utf-8"))
+                self.assertTrue(jan["mcpServers"]["uchenik"]["active"])
+                self.assertEqual(jan["mcpServers"]["uchenik"]["type"], "stdio")
+            if app_id == "zed":
+                zed = json.loads((home / ".config" / "zed" / "settings.json").read_text(encoding="utf-8"))
+                self.assertIsInstance(zed["context_servers"]["uchenik"]["command"], str)
         home = Path(tempfile.mkdtemp(prefix="uchenik-dup-"))
+        os.environ["UCHENIK_HOME"] = tempfile.mkdtemp(prefix="uchenik-dup-data-")
         _extensions(home)
         (home / "Library" / "Application Support" / "Code").mkdir(parents=True)
-        (home / ".claude.json").write_text(raw, encoding="utf-8")
-        connect_vscode_bundle(home, "Darwin")
+        (home / ".claude.json").write_text(
+            '{"C:/proj":{"a":1},"c:/proj":{"a":2},"mcpServers":{"foreign":{"command":"stay"}}}',
+            encoding="utf-8",
+        )
+        _confirm({"vscode": True}, home)
         text = (home / ".claude.json").read_text(encoding="utf-8")
         self.assertIn("C:/proj", text)
         self.assertIn("c:/proj", text)
         self.assertIn("foreign", text)
         self.assertIn("uchenik", text)
-        for app_id in ("chatgpt", "cherry"):
-            result = connect_app(app_id, home, "Darwin")
-            self.assertEqual(result["status"], "failed", app_id)
-            self.assertTrue(result["summary"])
-            self.assertNotIn("0.0.0.0", result["summary"])
+        cherry = handle_request({"id": "cherry"}, home, "Darwin")
+        self.assertEqual(cherry["status"], "failed")
+        self.assertIn("не найден", cherry["summary"])
+        self.assertNotIn("скопир", cherry["summary"].lower())
+        chatgpt = handle_request({"id": "chatgpt"}, home, "Darwin")
+        self.assertEqual(chatgpt["status"], "failed")
+        self.assertNotIn("скопир", chatgpt["summary"].lower())
+
+    def test_zed_comments_are_left_alone_and_windows_path_is_capitalized(self):
+        folder = self.home / ".config" / "zed"
+        folder.mkdir(parents=True)
+        settings = folder / "settings.json"
+        settings.write_text('{\n  // не трогать\n  "theme": "one"\n}\n', encoding="utf-8")
+        refused = handle_request({"id": "zed"}, self.home, "Darwin")
+        self.assertEqual(refused["status"], "failed")
+        self.assertIn("не менял", refused["summary"])
+        self.assertIn("// не трогать", settings.read_text(encoding="utf-8"))
+        roaming = self.home / "AppData" / "Roaming"
+        (roaming / "Zed").mkdir(parents=True)
+        previous = os.environ.get("APPDATA")
+        os.environ["APPDATA"] = str(roaming)
+        try:
+            prepared = handle_request({"id": "zed"}, self.home, "Windows")
+        finally:
+            if previous is None:
+                os.environ.pop("APPDATA", None)
+            else:
+                os.environ["APPDATA"] = previous
+        self.assertEqual(prepared["status"], "needs_confirm", prepared)
+        self.assertIn(str(roaming / "Zed" / "settings.json"), prepared["preview"])
+        self.assertNotIn(str(roaming / "zed" / "settings.json"), prepared["preview"])
+
+    def test_linux_jan_uses_local_share(self):
+        (self.home / ".local" / "share" / "Jan").mkdir(parents=True)
+        prepared, result = _confirm({"id": "jan"}, self.home, "Linux")
+        self.assertEqual(result["status"], "completed", result)
+        path = self.home / ".local" / "share" / "Jan" / "data" / "mcp_config.json"
+        saved = json.loads(path.read_text(encoding="utf-8"))
+        self.assertTrue(saved["mcpServers"]["uchenik"]["active"])
+        self.assertIn(str(path), prepared["preview"])
+
+    def test_cherry_link_asks_install_and_chatgpt_is_codex_only(self):
+        import base64
+        from urllib.parse import parse_qs, unquote, urlparse
+
+        folder = self.home / "Library" / "Application Support" / "Cherry Studio"
+        folder.mkdir(parents=True)
+        (self.home / "Library" / "Application Support" / "Programs" / "ChatGPT").mkdir(parents=True)
+        (self.home / ".codex").mkdir()
+        prepared = handle_request({"id": "cherry"}, self.home, "Darwin")
+        self.assertEqual(prepared["status"], "needs_confirm", prepared)
+        self.assertEqual(prepared["confirm_label"], "Открыть Cherry")
+        self.assertIn("Install", prepared["preview"])
+        self.assertNotIn("isActive", prepared["preview"])
+        result = handle_request({"id": "cherry", "confirm": prepared["preview_id"]}, self.home, "Darwin")
+        url = result["open_url"]
+        self.assertTrue(url.startswith("cherrystudio://mcp/install?servers="))
+        encoded = parse_qs(urlparse(url).query)["servers"][0]
+        payload = json.loads(base64.b64decode(unquote(encoded)))
+        server = payload["mcpServers"]["uchenik"]
+        self.assertEqual(server["type"], "stdio")
+        self.assertEqual(server["name"], "uchenik")
+        self.assertEqual(server["args"][-1], "mcp")
+        self.assertNotIn("isActive", server)
+        self.assertFalse(any(folder.rglob("*.json")))
+        chat = handle_request({"id": "chatgpt"}, self.home, "Darwin")
+        self.assertEqual(chat["status"], "needs_confirm")
+        self.assertIn("обычного чата ChatGPT", chat["preview"])
+        plain = {item["id"]: item for item in list_apps(self.home, "Darwin")}["chatgpt"]["plain"]
+        self.assertIn("Обычный чат ChatGPT", plain)
+        self.assertIn("config.toml", chat["preview"])
+
+    def test_restart_button_waits_for_confirmation(self):
+        folder = self.home / "Library" / "Application Support" / "Code"
+        folder.mkdir(parents=True)
+        os.environ["UCHENIK_RUNNING_FOR_TEST"] = "vscode"
+        try:
+            prepared, result = _confirm({"id": "vscode"}, self.home)
+            self.assertTrue(result["restart"][0]["running"])
+            self.assertIn("Перезапустить VS Code", result["summary"])
+            self.assertNotIn("Перезапустил", result["summary"])
+            done = handle_request({"id": "vscode", "confirm_restart": True}, self.home, "Darwin")
+            self.assertEqual(done["summary"], "Перезапустил VS Code.")
+        finally:
+            os.environ.pop("UCHENIK_RUNNING_FOR_TEST", None)
+        idle = handle_request({"id": "vscode", "confirm_restart": True}, self.home, "Darwin")
+        self.assertEqual(idle["status"], "failed")
+        self.assertIn("не запущена", idle["summary"])
 
     def test_http_mcp_searches_without_a_model(self):
         answer = handle({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
@@ -184,6 +339,10 @@ class ConnectTests(unittest.TestCase):
         tools = handle({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
         names = [item["name"] for item in tools["result"]["tools"]]
         self.assertIn("uchenik_search", names)
+        self.assertIn("uchenik_task_status", names)
+        self.assertIn("uchenik_get_result", names)
+        self.assertIn("uchenik_dialog", names)
+        self.assertIn("uchenik_cancel_task", names)
         found = handle({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "uchenik_search", "arguments": {"query": "порог"}}})
         self.assertIn("model_called", found["result"]["content"][0]["text"])
         self.assertNotIn("0.0.0.0", json.dumps(answer))

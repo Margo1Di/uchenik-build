@@ -1,153 +1,164 @@
-"""MCP-процесс клиента говорит с уже запущенным ядром и свою базу не открывает."""
+"""Мост MCP: stdio клиента → уже запущенное ядро.
+
+Процесс не открывает базу. Если ядра нет, инструмент честно говорит, что Ученик не запущен.
+"""
 
 from __future__ import annotations
 
 import json
-from urllib import error, request
+import os
+import sys
+import tempfile
+import urllib.error
+import urllib.request
+from pathlib import Path
 
-from mcp.server.fastmcp import FastMCP
-
-from uchenik.auth import token_for
-from uchenik.lifecycle import read_instance
-
-mcp = FastMCP("uchenik")
-_OFFLINE = "Ядро Ученика не запущено. Откройте программу. Окно потом можно закрыть."
-
-
-def kernel_call(name: str, arguments: dict | None = None) -> dict:
-    found = read_instance()
-    port = found.get("port")
-    if not isinstance(port, int):
-        raise OSError(_OFFLINE)
-    body = json.dumps(
-        {
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "tools/call",
-            "params": {"name": name, "arguments": arguments or {}},
-        }
-    ).encode("utf-8")
-    call = request.Request(
-        f"http://127.0.0.1:{port}/mcp",
-        data=body,
-        method="POST",
-        headers={
-            "Content-Type": "application/json",
-            "Authorization": "Bearer " + token_for("machine"),
-            "Host": "127.0.0.1",
-        },
-    )
-    try:
-        with request.urlopen(call, timeout=30) as response:
-            payload = json.loads(response.read().decode("utf-8"))
-    except error.URLError as exc:
-        raise OSError(_OFFLINE) from exc
-    if not isinstance(payload, dict) or payload.get("error"):
-        message = ""
-        if isinstance(payload, dict) and isinstance(payload.get("error"), dict):
-            message = str(payload["error"].get("message") or "")
-        raise OSError(message or _OFFLINE)
-    text = payload["result"]["content"][0]["text"]
-    found_body = json.loads(text)
-    return found_body if isinstance(found_body, dict) else {"summary": text}
-
-
-def _safe(name: str, arguments: dict | None = None) -> dict:
-    try:
-        return kernel_call(name, arguments)
-    except OSError as exc:
-        return {"status": "blocked", "summary": str(exc) or _OFFLINE, "model_called": False}
-
-
-@mcp.tool()
-def uchenik_status() -> dict:
-    """Состояние ядра: живые задачи и признак ключа, без секретов."""
-    return _safe("uchenik_status")
-
-
-@mcp.tool()
-def uchenik_search(query: str) -> dict:
-    """Найти изученные фрагменты и записи энциклопедии. Модель не вызывается."""
-    return _safe("uchenik_search", {"query": query})
-
-
-@mcp.tool()
-def uchenik_read(knowledge_id: str, version: int = 0) -> dict:
-    """Открыть одну запись энциклопедии с источником и версией. Модель не вызывается."""
-    return _safe("uchenik_read", {"knowledge_id": knowledge_id, "version": version})
-
-
-@mcp.tool()
-def uchenik_list_proposals() -> dict:
-    """Список проектов. Одобрить отсюда нельзя."""
-    return _safe("uchenik_list_proposals")
-
-
-@mcp.tool()
-def uchenik_get_proposal(proposal_id: str) -> dict:
-    """Один проект: что изменится, откуда взялось, как откатить. Без одобрения."""
-    return _safe("uchenik_get_proposal", {"proposal_id": proposal_id})
-
-
-@mcp.tool()
-def uchenik_submit_task(grant: str = "") -> dict:
-    """Изучить папку, которую человек уже выбрал в окне. Произвольный путь не принимается."""
-    return _safe("uchenik_submit_task", {"grant": grant})
-
-
-@mcp.tool()
-def uchenik_telegram(phrase: str) -> dict:
-    """Та же команда, что в окне и в Telegram. Модель не вызывается."""
-    return _safe("uchenik_telegram", {"phrase": phrase})
-
-
-@mcp.tool(name="поиск_в_знаниях")
-def tool_poisk(query: str) -> dict:
-    """Найти изученное и записи. Модель не вызывается."""
-    return _safe("поиск_в_знаниях", {"query": query})
-
-
-@mcp.tool(name="уроки_каталога")
-def tool_uroki() -> dict:
-    """Карточки уроков, которые уже лежат в Учёбе."""
-    return _safe("уроки_каталога")
-
-
-@mcp.tool(name="опись")
-def tool_opis() -> dict:
-    """Опись кабинета: уроки, материалы, минуты."""
-    return _safe("опись")
-
-
-@mcp.tool(name="выжимки")
-def tool_vyzhimki() -> dict:
-    """Расшифровки пройденных уроков и вебинара."""
-    return _safe("выжимки")
-
-
-@mcp.tool(name="предложения_агентам")
-def tool_offers() -> dict:
-    """Что из курса положить каждому агенту."""
-    return _safe("предложения_агентам")
-
-
-@mcp.tool(name="пройти_курс")
-def tool_proiti(url: str) -> dict:
-    """Открыть кабинет по адресу. Пароль человек вводит сам."""
-    return _safe("пройти_курс", {"url": url})
-
-
-@mcp.tool(name="вебинар_начать")
-def tool_webinar_start() -> dict:
-    """Начать слушать вебинар."""
-    return _safe("вебинар_начать")
-
-
-@mcp.tool(name="вебинар_закончить")
-def tool_webinar_stop() -> dict:
-    """Закончить вебинар и положить конспект в знания."""
-    return _safe("вебинар_закончить")
+_LOOPBACK = ("http://127.0.0.1:", "http://localhost:")
 
 
 def main() -> None:
-    mcp.run(transport="stdio")
+    sys.stdout.flush()
+    stdin = sys.stdin.buffer
+    stdout = sys.stdout.buffer
+    while True:
+        found = _read_message(stdin)
+        if found is None:
+            return
+        framing, message = found
+        if message is None:
+            continue
+        response = _forward(message)
+        if "id" not in message or message.get("id") is None:
+            continue
+        if not response:
+            continue
+        _write_message(stdout, response, framing)
+
+
+def _forward(message: dict) -> dict:
+    url = _core_url() + "/mcp"
+    payload = json.dumps(message, ensure_ascii=False).encode("utf-8")
+    headers = {"Content-Type": "application/json", "Host": "127.0.0.1", "Accept": "application/json"}
+    token = _token()
+    if token:
+        headers["X-Uchenik-Token"] = token
+    request = urllib.request.Request(url, data=payload, headers=headers, method="POST")
+    try:
+        with urllib.request.urlopen(request, timeout=20) as response:
+            raw = response.read()
+    except urllib.error.HTTPError as exc:
+        raw = exc.read()
+        try:
+            found = json.loads(raw.decode("utf-8"))
+        except (UnicodeError, json.JSONDecodeError):
+            found = None
+        if isinstance(found, dict) and ("error" in found or "result" in found):
+            return found
+        return _fail(message, "Ядро ответило ошибкой.")
+    except (OSError, urllib.error.URLError, TimeoutError):
+        return _fail(message, "Ученик не запущен. Открой окно Ученика и повтори.")
+    if not raw:
+        return {}
+    try:
+        found = json.loads(raw.decode("utf-8"))
+    except (UnicodeError, json.JSONDecodeError):
+        return _fail(message, "Ядро ответило не тем форматом.")
+    return found if isinstance(found, dict) else _fail(message, "Ядро ответило не тем форматом.")
+
+
+def _core_url() -> str:
+    forced = os.environ.get("UCHENIK_CORE_URL", "").strip().rstrip("/")
+    if forced.startswith(_LOOPBACK):
+        return forced
+    return f"http://127.0.0.1:{_port()}"
+
+
+def _port() -> int:
+    try:
+        from uchenik.lifecycle import read_instance
+
+        found = read_instance().get("port")
+        if isinstance(found, int) and 1 <= found <= 65535:
+            return found
+    except (OSError, ValueError, ImportError):
+        pass
+    path = Path(tempfile.gettempdir()) / "uchenik-port.txt"
+    try:
+        raw = path.read_text(encoding="utf-8").strip()
+    except OSError:
+        return 8765
+    if raw.isdigit() and 1 <= int(raw) <= 65535:
+        return int(raw)
+    return 8765
+
+
+def _token() -> str:
+    env = os.environ.get("UCHENIK_TOKEN", "").strip()
+    if env:
+        return env
+    try:
+        from uchenik.auth import token_path
+
+        machine = token_path("machine")
+        if machine.is_file() and not machine.is_symlink():
+            found = machine.read_text(encoding="utf-8").strip()
+            if found:
+                return found
+    except (OSError, ValueError, ImportError):
+        pass
+    path = Path(tempfile.gettempdir()) / "uchenik-token.txt"
+    try:
+        return path.read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+def _fail(message: dict, text: str) -> dict:
+    if "id" not in message or message.get("id") is None:
+        return {}
+    return {"jsonrpc": "2.0", "id": message.get("id"), "error": {"code": -32000, "message": text}}
+
+
+def _read_message(stream):
+    while True:
+        line = stream.readline()
+        if not line:
+            return None
+        if not line.strip():
+            continue
+        if line.lstrip().startswith(b"{"):
+            try:
+                found = json.loads(line.decode("utf-8"))
+            except (UnicodeError, json.JSONDecodeError):
+                return None
+            return "line", found if isinstance(found, dict) else None
+        headers = {}
+        current = line
+        while current not in (b"\r\n", b"\n"):
+            if b":" in current:
+                name, value = current.split(b":", 1)
+                headers[name.strip().lower()] = value.strip()
+            current = stream.readline()
+            if not current:
+                return None
+        length = int(headers.get(b"content-length") or b"0")
+        if length <= 0 or length > 8_000_000:
+            return None
+        body = stream.read(length)
+        if len(body) != length:
+            return None
+        try:
+            found = json.loads(body.decode("utf-8"))
+        except (UnicodeError, json.JSONDecodeError):
+            return None
+        return "length", found if isinstance(found, dict) else None
+
+
+def _write_message(stream, payload: dict, framing: str) -> None:
+    if framing == "line":
+        stream.write(json.dumps(payload, ensure_ascii=False).encode("utf-8") + b"\n")
+        stream.flush()
+        return
+    body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    stream.write(f"Content-Length: {len(body)}\r\n\r\n".encode("ascii") + body)
+    stream.flush()

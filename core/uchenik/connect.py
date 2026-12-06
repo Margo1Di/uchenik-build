@@ -1,16 +1,22 @@
-"""Подключение одного и того же ядра к десктопным программам с MCP.
+"""Подключение одного ядра к программам с MCP.
 
-Пишем только известный файл настроек. Перед записью — копия. Отмена возвращает её.
-Неизвестный формат не трогаем: человек копирует готовый фрагмент.
+Перед записью показываем точную правку. Пишем только после подтверждения.
+Каждый затронутый файл копируем и умеем вернуть. Общие CLAUDE.md и AGENTS.md не трогаем.
+~/.claude.json пишем целиком, не теряя повторяющиеся ключи вроде C:/ и c:/.
 """
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import json
 import os
 import shutil
 import subprocess
 import sys
+import time
+import urllib.parse
+from contextlib import contextmanager
 from pathlib import Path
 
 from uchenik.paths import data_dir
@@ -19,6 +25,65 @@ SNIPPET_NOTE = (
     "Это тот же Ученик и та же база на этом компьютере. "
     "Адрес только 127.0.0.1. Чужой сервер и 0.0.0.0 не используются."
 )
+
+_SKILL = """---
+name: uchenik
+description: Ученик на этом компьютере. Знания, курс, вебинар и проекты развития. Не для посторонних задач.
+---
+
+Вызывай инструменты Ученика, когда человек спрашивает изученное, просит пройти курс или вебинар, применить навык или подготовить проект развития.
+Не вызывай их для задач, которые не про учёбу и не про знания Ученика.
+
+- uchenik_search — найти изученное
+- uchenik_read — открыть запись с источником
+- uchenik_submit_task — поручить задачу. Это ещё не результат
+- uchenik_task_status — статус задачи
+- uchenik_get_result — результат, если он уже есть
+- uchenik_dialog — сказать Ученику
+- uchenik_cancel_task — отменить задачу
+- uchenik_list_proposals и uchenik_get_proposal — проекты. Одобрить отсюда нельзя
+- uchenik_status — жив ли Ученик
+- uchenik_open_course — открыть кабинет курса. Пароль не просить
+- uchenik_course_catalog — карточки уроков
+- uchenik_course_inventory — опись
+- uchenik_course_excerpts — выжимки
+- uchenik_webinar_start и uchenik_webinar_stop — вебинар
+
+Пароль не проси и не сохраняй. Не выдумывай уроки и цитаты.
+"""
+
+_AGENT = """---
+name: uchenik
+description: Ученик на этом компьютере. Знания, курс, вебинар и проекты развития. Не для посторонних задач.
+tools: mcp__uchenik__uchenik_status, mcp__uchenik__uchenik_search, mcp__uchenik__uchenik_read, mcp__uchenik__uchenik_submit_task, mcp__uchenik__uchenik_task_status, mcp__uchenik__uchenik_get_result, mcp__uchenik__uchenik_dialog, mcp__uchenik__uchenik_cancel_task, mcp__uchenik__uchenik_list_proposals, mcp__uchenik__uchenik_get_proposal, mcp__uchenik__uchenik_open_course, mcp__uchenik__uchenik_course_catalog, mcp__uchenik__uchenik_course_inventory, mcp__uchenik__uchenik_course_excerpts, mcp__uchenik__uchenik_webinar_start, mcp__uchenik__uchenik_webinar_stop
+---
+
+Ты Ученик. Пароль не проси и не сохраняй.
+Просят изученное — вызывай uchenik_search и uchenik_read.
+Просят пройти курс — вызывай uchenik_open_course.
+Просят задачу — вызывай uchenik_submit_task, потом uchenik_task_status. Готовым не называй, пока статус не завершён.
+Одобрить проект отсюда нельзя.
+Не вызывай инструменты для задач, которые не про учёбу и не про знания.
+"""
+
+
+class _Change:
+    def __init__(self, app_id: str, path: Path, before: str, after: str, display: str):
+        self.app_id = app_id
+        self.path = path
+        self.before = before
+        self.after = after
+        self.display = display
+
+
+class _Refuse(Exception):
+    def __init__(self, summary: str):
+        super().__init__(summary)
+        self.summary = summary
+
+
+class _Pairs(list):
+    """Пары ключ-значение. Одинаковые ключи не схлопываются."""
 
 
 def installed_core() -> str:
@@ -38,21 +103,14 @@ def installed_core() -> str:
 
 def core_launch() -> dict:
     if getattr(sys, "frozen", False):
-        return {"command": installed_core(), "args": ["mcp"], "env": {}}
+        return {"command": installed_core(), "args": ["mcp"], "env": {"PYTHONUNBUFFERED": "1"}}
     root = str(Path(__file__).resolve().parents[1])
-    return {"command": sys.executable, "args": ["-m", "uchenik", "mcp"], "env": {"PYTHONPATH": root}}
+    return {"command": sys.executable, "args": ["-m", "uchenik", "mcp"], "env": {"PYTHONPATH": root, "PYTHONUNBUFFERED": "1"}}
 
 
 def snippet() -> dict:
     launch = core_launch()
-    stdio = {
-        "mcpServers": {
-            "uchenik": {
-                "command": launch["command"],
-                "args": launch["args"],
-            }
-        }
-    }
+    stdio = {"mcpServers": {"uchenik": {"command": launch["command"], "args": launch["args"]}}}
     if launch["env"]:
         stdio["mcpServers"]["uchenik"]["env"] = launch["env"]
     http = {"mcpServers": {"uchenik": {"url": "http://127.0.0.1:8765/mcp"}}}
@@ -69,16 +127,16 @@ def list_apps(home: Path | None = None, system: str | None = None) -> list[dict]
     found = []
     for spec in _specs(home, system):
         installed = _installed(spec, home)
-        config = spec["config"]
-        connected = _connected(config, spec["marker"]) if config else False
+        config = spec.get("config")
+        connected = _connected(config, spec.get("marker")) if config else False
         found.append(
             {
                 "id": spec["id"],
                 "title": spec["title"],
                 "installed": installed,
                 "connected": connected,
-                "can_write": bool(spec.get("write")) and installed,
-                "can_connect": bool(spec.get("write")),
+                "can_write": bool(spec.get("planner")) and installed,
+                "can_connect": bool(spec.get("planner") or spec.get("protocol")),
                 "install": spec.get("install") or "",
                 "note": spec["plain"],
                 "plain": spec["plain"],
@@ -88,86 +146,72 @@ def list_apps(home: Path | None = None, system: str | None = None) -> list[dict]
     return found
 
 
-def connect_app(app_id: str, home: Path | None = None, system: str | None = None) -> dict:
-    if app_id == "vscode":
-        return connect_vscode_bundle(home, system)
+def handle_request(payload: dict, home: Path | None = None, system: str | None = None) -> dict:
+    if payload.get("confirm_restart"):
+        return restart_app(str(payload.get("id") or ""), home, system)
+    if payload.get("install"):
+        return open_install(str(payload.get("install") or ""), home, system)
+    if payload.get("undo"):
+        return undo_app(str(payload.get("id") or ""), home, system)
+    if payload.get("vscode"):
+        if payload.get("confirm"):
+            return _apply_id("vscode-bundle", str(payload.get("confirm")), home, system)
+        return prepare_vscode_bundle(home, system)
+    app_id = str(payload.get("id") or "")
+    if payload.get("confirm"):
+        return _apply_id(app_id, str(payload.get("confirm")), home, system)
+    return prepare_app(app_id, home, system)
+
+
+def prepare_app(app_id: str, home: Path | None = None, system: str | None = None) -> dict:
     spec = _one(app_id, home, system)
     if spec is None:
         return {"status": "failed", "summary": "Такой программы в списке нет."}
-    home = home or Path.home()
-    if not spec.get("write"):
+    if spec.get("protocol") == "cherry":
+        return _prepare_cherry(home or Path.home(), system or _system())
+    if not spec.get("planner"):
         return {"status": "failed", "summary": spec["plain"]}
-    if not _installed(spec, home):
-        return {"status": "failed", "summary": f"{spec['title']} на этом компьютере не найден."}
-    launch = core_launch()
-    if not _apply(app_id, home, system or _system(), launch):
-        return {"status": "failed", "summary": f"Не записал настройку {spec['title']}."}
-    if app_id == "claude-code":
-        _write_claude_agent(home)
-        _install_skill(home)
-    elif app_id == "codex":
-        _append_agents(home / ".codex" / "AGENTS.md")
-    elif app_id == "kimi":
-        _append_agents(home / ".kimi-code" / "AGENTS.md")
-    if not _readable(spec, launch):
-        return {"status": "failed", "summary": f"Запись {spec['title']} не читается. Файл вернул прежнюю копию."}
-    return {"status": "completed", "summary": f"Подключено: {spec['title']}. Перезапусти {spec['title']}."}
-
-
-def connect_vscode_bundle(home: Path | None = None, system: str | None = None) -> dict:
-    """Карточка VS Code: чат VS Code и все найденные расширения."""
     home = home or Path.home()
     system = system or _system()
-    launch = core_launch()
-    wired = []
-    if _apply("vscode", home, system, launch):
-        wired.append("VS Code")
-    if _found(home, "anthropic.claude-code-*", home / ".claude.json", home / ".claude", "claude"):
-        claude_file = home / ".claude.json"
-        original = claude_file.read_text(encoding="utf-8") if claude_file.is_file() else ""
-        _try_claude_cli(home, launch)
-        if original:
-            claude_file.write_text(original, encoding="utf-8")
-        if _apply("claude-code", home, system, launch):
-            _write_claude_agent(home)
-            _install_skill(home)
-            wired.append("Claude Code")
-    if _found(home, "openai.chatgpt-*", home / ".codex", None, "codex"):
-        if _apply("codex", home, system, launch):
-            _append_agents(home / ".codex" / "AGENTS.md")
-            wired.append("Codex")
-    if _found(home, "moonshot-ai.kimi-code-*", home / ".kimi-code", None, "kimi"):
-        if _apply("kimi", home, system, launch):
-            _append_agents(home / ".kimi-code" / "AGENTS.md")
-            wired.append("Kimi Code")
-    if not wired:
+    if not _installed(spec, home):
+        return {"status": "failed", "summary": f"{spec['title']} на этом компьютере не найден."}
+    try:
+        changes = _changes_for(app_id, home, system, core_launch())
+    except _Refuse as exc:
+        return {"status": "failed", "summary": exc.summary}
+    return _store_preview(app_id, changes, home, system)
+
+
+def prepare_vscode_bundle(home: Path | None = None, system: str | None = None) -> dict:
+    home = home or Path.home()
+    system = system or _system()
+    try:
+        changes = _bundle_changes(home, system, core_launch())
+    except _Refuse as exc:
+        return {"status": "failed", "summary": exc.summary}
+    if not changes:
         return {"status": "failed", "summary": "Не нашёл VS Code, Claude Code, Codex или Kimi."}
-    names = ", ".join(wired)
-    return {"status": "completed", "summary": f"Подключено: {names}. Перезапусти VS Code."}
+    return _store_preview("vscode-bundle", changes, home, system)
 
 
 def undo_app(app_id: str, home: Path | None = None, system: str | None = None) -> dict:
     spec = _one(app_id, home, system)
-    if spec is None:
+    if spec is None and app_id != "vscode-bundle":
         return {"status": "failed", "summary": "Такой программы в списке нет."}
-    state = _state()
-    item = state.get(app_id)
-    if not item:
-        return {"status": "failed", "summary": "Возвращать нечего: Ученик ещё не менял этот файл."}
-    path = Path(item["path"])
-    backup = Path(item["backup"]) if item.get("backup") else None
-    _restore_file(backup, path)
-    state.pop(app_id, None)
-    _write_state(state)
-    return {"status": "completed", "summary": f"Настройка {spec['title']} возвращена."}
-
-
-def _system() -> str:
-    if sys.platform == "win32":
-        return "Windows"
-    if sys.platform == "darwin":
-        return "Darwin"
-    return "Linux"
+    title = spec["title"] if spec else "VS Code"
+    try:
+        with _lock():
+            state = _state()
+            item = state.get(app_id)
+            if not item:
+                return {"status": "failed", "summary": "Возвращать нечего: Ученик ещё не менял эти файлы."}
+            files = _state_files(item)
+            _restore_files(files)
+            state.pop(app_id, None)
+            _write_state(state)
+    except OSError:
+        return {"status": "failed", "summary": "Не удалось вернуть файлы. Они остались как были, если копия не читается."}
+    return _finish([app_id], home or Path.home(), system or _system(), f"Вернул настройки {title}.")
 
 
 def open_install(app_id: str, home: Path | None = None, system: str | None = None) -> dict:
@@ -184,21 +228,542 @@ def open_install(app_id: str, home: Path | None = None, system: str | None = Non
     return {"status": "completed", "summary": "Открыл страницу, где её можно поставить."}
 
 
-def _exists(path: Path | None) -> bool:
-    return bool(path and path.exists())
+def _finish(app_ids: list[str], home: Path, system: str, lead: str) -> dict:
+    running = _running_ids(app_ids)
+    parts = [lead]
+    restart = []
+    for app_id in app_ids:
+        spec = _one(app_id, home, system)
+        title = spec["title"] if spec else app_id
+        label = (spec.get("label") or title) if spec else title
+        is_on = bool(running.get(app_id))
+        restart.append({"id": app_id, "title": title, "running": is_on})
+        if is_on:
+            parts.append(f"{label} сейчас открыта. Перезапуск только по кнопке «Перезапустить {title}».")
+        else:
+            parts.append(f"Открой {label}.")
+    return {"status": "completed", "summary": " ".join(parts), "restart": restart}
 
 
-def _installed(spec: dict, home: Path) -> bool:
-    if _exists(spec.get("app")):
-        return True
-    pattern = str(spec.get("extension") or "")
-    if not pattern:
-        return False
-    root = home / ".vscode" / "extensions"
+def _prepare_cherry(home: Path, system: str) -> dict:
+    spec = _one("cherry", home, system)
+    if spec is None or not _installed(spec, home):
+        return {"status": "failed", "summary": "Cherry Studio на этом компьютере не найден."}
+    url = _cherry_url(core_launch())
+    preview_id = hashlib.sha256(url.encode("utf-8")).hexdigest()[:32]
+    display = (
+        "Файл Cherry не пишется. Откроется её собственная ссылка.\n"
+        "Там нажми Install и подтверди добавление Ученика.\n"
+        + _cherry_server_text(core_launch())
+    )
+    record = {"app_id": "cherry", "preview_id": preview_id, "at": time.time(), "changes": [], "open_url": url}
+    with _lock():
+        stored = _previews()
+        now = time.time()
+        stored = {key: value for key, value in stored.items() if now - float(value.get("at") or 0) < 3600}
+        stored[preview_id] = record
+        _write_previews(stored)
+    return {
+        "status": "needs_confirm",
+        "summary": "Вот что откроется в Cherry Studio. Если так и нужно, нажми «Открыть Cherry».",
+        "preview_id": preview_id,
+        "preview": display,
+        "confirm_label": "Открыть Cherry",
+        "proposal": {"id": preview_id, "summary": "Ссылка Cherry Studio.", "files": [{"path": "cherrystudio://mcp/install", "display": display}]},
+    }
+
+
+def _cherry_server_text(launch: dict) -> str:
+    return json.dumps({"mcpServers": {"uchenik": _cherry_server(launch)}}, ensure_ascii=False, indent=2)
+
+
+def _cherry_server(launch: dict) -> dict:
+    server = {"name": "uchenik", "type": "stdio", "command": launch["command"], "args": list(launch["args"])}
+    if launch.get("env"):
+        server["env"] = {str(key): str(value) for key, value in launch["env"].items()}
+    return server
+
+
+def _cherry_url(launch: dict) -> str:
+    raw = json.dumps({"mcpServers": {"uchenik": _cherry_server(launch)}}, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    token = base64.b64encode(raw).decode("ascii")
+    return "cherrystudio://mcp/install?servers=" + urllib.parse.quote(token, safe="")
+
+
+def _open_recorded_link(record: dict, preview_id: str) -> dict:
+    url = str(record.get("open_url") or "")
+    if record.get("preview_id") != preview_id or not url.startswith("cherrystudio://mcp/install?servers="):
+        return {"status": "failed", "summary": "Ссылка Cherry устарела. Открой её ещё раз."}
+    _drop_preview(preview_id)
     try:
-        return root.is_dir() and any(root.glob(pattern))
+        _open_scheme(url)
+    except OSError:
+        return {"status": "failed", "summary": "Cherry Studio не открылась. Поставь её и нажми ещё раз.", "open_url": url}
+    return {
+        "status": "completed",
+        "summary": "Открыл Cherry Studio. Там нажми Install и подтверди добавление Ученика. Пока не подтвердишь, он не включится.",
+        "open_url": url,
+        "restart": [],
+    }
+
+
+def _open_scheme(url: str) -> None:
+    if not url.startswith("cherrystudio://mcp/install?servers="):
+        raise OSError("scheme")
+    if os.environ.get("UCHENIK_SKIP_OPEN") == "1":
+        return
+    if sys.platform == "win32":
+        os.startfile(url)  # noqa: S606 — только собранная нами ссылка cherrystudio://
+        return
+    opener = "open" if sys.platform == "darwin" else "xdg-open"
+    subprocess.Popen([opener, url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def restart_app(app_id: str, home: Path | None = None, system: str | None = None) -> dict:
+    home = home or Path.home()
+    system = system or _system()
+    spec = _one(app_id, home, system)
+    if spec is None:
+        return {"status": "failed", "summary": "Такой программы в списке нет."}
+    title = spec["title"]
+    if not _running_ids([app_id]).get(app_id):
+        return {"status": "failed", "summary": f"{title} сейчас не запущена. Открой {title}."}
+    if os.environ.get("UCHENIK_RUNNING_FOR_TEST") is not None:
+        return {"status": "completed", "summary": f"Перезапустил {title}."}
+    if not _restart_process(app_id, spec, system):
+        return {"status": "failed", "summary": f"Не смог закрыть {title} и открыть снова. Закрой её сам и открой."}
+    if app_id in {"claude-code", "codex", "kimi"}:
+        return {"status": "completed", "summary": f"Закрыл {title}. Открой его снова."}
+    return {"status": "completed", "summary": f"Перезапустил {title}."}
+
+
+def connect_app(app_id: str, home: Path | None = None, system: str | None = None) -> dict:
+    """Без подтверждения ничего не пишет: только показывает правку."""
+    return prepare_app(app_id, home, system)
+
+
+_IMAGES = {
+    "vscode": ("Code", "Code.exe"),
+    "claude-code": ("claude", "claude.exe"),
+    "codex": ("codex", "codex.exe"),
+    "kimi": ("kimi", "kimi.exe"),
+    "cursor": ("Cursor", "Cursor.exe"),
+    "claude-desktop": ("Claude", "Claude.exe"),
+    "chatgpt": ("ChatGPT", "ChatGPT.exe"),
+    "windsurf": ("Windsurf", "Windsurf.exe"),
+    "lmstudio": ("LM Studio", "LM Studio.exe"),
+    "jan": ("Jan", "Jan.exe"),
+    "zed": ("zed", "Zed", "zed.exe"),
+}
+
+_MAC_APP = {
+    "vscode": "Visual Studio Code",
+    "cursor": "Cursor",
+    "claude-desktop": "Claude",
+    "chatgpt": "ChatGPT",
+    "windsurf": "Windsurf",
+    "lmstudio": "LM Studio",
+    "jan": "Jan",
+    "zed": "Zed",
+}
+
+
+def _running_ids(app_ids: list[str]) -> dict[str, bool]:
+    override = os.environ.get("UCHENIK_RUNNING_FOR_TEST")
+    if override is not None:
+        allowed = {item for item in override.split(",") if item}
+        return {app_id: app_id in allowed for app_id in app_ids}
+    return {app_id: _process_running(app_id) for app_id in app_ids}
+
+
+def _process_running(app_id: str) -> bool:
+    for name in _IMAGES.get(app_id, ()):
+        try:
+            if sys.platform == "win32":
+                if not name.lower().endswith(".exe"):
+                    continue
+                result = subprocess.run(
+                    ["tasklist", "/FI", f"IMAGENAME eq {name}", "/NH"],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                if name.lower() in (result.stdout or "").lower():
+                    return True
+            else:
+                result = subprocess.run(
+                    ["pgrep", "-x", name],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    check=False,
+                )
+                if result.returncode == 0:
+                    return True
+        except OSError:
+            continue
+    return False
+
+
+def _restart_process(app_id: str, spec: dict, system: str) -> bool:
+    if system == "Darwin" and app_id in _MAC_APP:
+        app = _MAC_APP[app_id]
+        subprocess.run(
+            ["osascript", "-e", f'tell application "{app}" to quit'],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+        subprocess.Popen(["open", "-a", app], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return True
+    if system == "Darwin":
+        for name in _IMAGES.get(app_id, ()):
+            subprocess.run(["pkill", "-x", name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+        return True
+    if system != "Windows":
+        return False
+    for name in _IMAGES.get(app_id, ()):
+        if name.lower().endswith(".exe"):
+            subprocess.run(["taskkill", "/IM", name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+    exe = spec.get("app")
+    if isinstance(exe, Path) and exe.is_file() and app_id not in {"claude-code", "codex", "kimi"}:
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)
+        subprocess.Popen([str(exe)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=flags)
+    return True
+
+
+def connect_vscode_bundle(home: Path | None = None, system: str | None = None) -> dict:
+    """Без подтверждения ничего не пишет: только показывает правку."""
+    return prepare_vscode_bundle(home, system)
+
+
+def _apply_id(app_id: str, preview_id: str, home: Path | None, system: str | None) -> dict:
+    home = home or Path.home()
+    try:
+        with _lock():
+            record = _previews().get(preview_id)
+            if not record or record.get("app_id") != app_id:
+                return {"status": "failed", "summary": "Правка устарела. Открой её ещё раз."}
+            if record.get("open_url"):
+                return _open_recorded_link(record, preview_id)
+            changes = [_change_from(item) for item in record["changes"]]
+            if _preview_id(app_id, changes) != preview_id:
+                return {"status": "failed", "summary": "Правка устарела. Открой её ещё раз."}
+            for change in changes:
+                _ensure_allowed(change.path, home)
+            written: list[dict] = []
+            try:
+                for index, change in enumerate(changes):
+                    current = _read_text(change.path)
+                    if current != change.before:
+                        raise _Refuse("Файл изменился, пока ты смотрел правку. Открой правку ещё раз. Я ничего не записал.")
+                    backup = _backup_file(change.app_id, change.path, index)
+                    _atomic_write(change.path, change.after)
+                    written.append(
+                        {
+                            "app_id": change.app_id,
+                            "path": str(change.path),
+                            "backup": str(backup) if backup else "",
+                            "existed": backup is not None,
+                        }
+                    )
+            except _Refuse:
+                _restore_files(written)
+                raise
+            except OSError:
+                _restore_files(written)
+                raise _Refuse("Не записал настройку и вернул файлы, которые успел затронуть.") from None
+            groups: dict[str, list[dict]] = {}
+            for item in written:
+                groups.setdefault(item["app_id"], []).append(item)
+            state = _state()
+            for key, files in groups.items():
+                state[key] = {"files": files}
+            _write_state(state)
+            _drop_preview(preview_id)
+    except _Refuse as exc:
+        return {"status": "failed", "summary": exc.summary}
+    except (OSError, ValueError, json.JSONDecodeError):
+        return {"status": "failed", "summary": "Не записал настройку и вернул файлы, которые успел затронуть."}
+    titles = _titles(changes, home, system or _system())
+    names = ", ".join(titles)
+    app_ids = []
+    for change in changes:
+        if change.app_id not in app_ids:
+            app_ids.append(change.app_id)
+    return _finish(app_ids, home, system or _system(), f"Подключено: {names}.")
+
+
+def _store_preview(app_id: str, changes: list[_Change], home: Path, system: str) -> dict:
+    for change in changes:
+        _ensure_allowed(change.path, home)
+    preview_id = _preview_id(app_id, changes)
+    record = {
+        "app_id": app_id,
+        "preview_id": preview_id,
+        "at": time.time(),
+        "changes": [
+            {
+                "app_id": change.app_id,
+                "path": str(change.path),
+                "before": change.before,
+                "after": change.after,
+                "display": change.display,
+            }
+            for change in changes
+        ],
+    }
+    with _lock():
+        stored = _previews()
+        now = time.time()
+        stored = {key: value for key, value in stored.items() if now - float(value.get("at") or 0) < 3600}
+        stored[preview_id] = record
+        _write_previews(stored)
+    titles = _titles(changes, home, system)
+    return {
+        "status": "needs_confirm",
+        "summary": "Вот точная правка. Если так и нужно, нажми «Записать».",
+        "preview_id": preview_id,
+        "preview": "\n\n".join(change.display for change in changes),
+        "proposal": {
+            "id": preview_id,
+            "summary": "Точная правка перед записью.",
+            "files": [{"path": str(change.path), "display": change.display} for change in changes],
+        },
+        "restart": ", ".join(titles),
+    }
+
+
+def _titles(changes: list[_Change], home: Path, system: str) -> list[str]:
+    order = []
+    for change in changes:
+        spec = _one(change.app_id, home, system)
+        title = (spec.get("label") or spec["title"]) if spec else change.app_id
+        if title not in order:
+            order.append(title)
+    return order
+
+
+def _bundle_changes(home: Path, system: str, launch: dict) -> list[_Change]:
+    changes = []
+    if _installed(_one("vscode", home, system) or {}, home):
+        changes.extend(_changes_for("vscode", home, system, launch))
+    if _found(home, "anthropic.claude-code-*", home / ".claude.json", home / ".claude", "claude"):
+        changes.extend(_changes_for("claude-code", home, system, launch))
+    if _found(home, "openai.chatgpt-*", home / ".codex", None, "codex"):
+        changes.extend(_changes_for("codex", home, system, launch))
+    if _found(home, "moonshot-ai.kimi-code-*", home / ".kimi-code", home / ".kimi", "kimi"):
+        changes.extend(_changes_for("kimi", home, system, launch))
+    return changes
+
+
+def _changes_for(app_id: str, home: Path, system: str, launch: dict) -> list[_Change]:
+    if app_id == "vscode":
+        return [_plan_section(_one(app_id, home, system)["config"], "servers", _entry(launch, typed=True), app_id)]
+    if app_id == "claude-code":
+        return [
+            _plan_section(home / ".claude.json", "mcpServers", _entry(launch), app_id),
+            _plan_text(home / ".claude" / "agents" / "uchenik.md", _AGENT, app_id),
+            _plan_text(home / ".claude" / "skills" / "uchenik" / "SKILL.md", _SKILL, app_id),
+        ]
+    if app_id in {"codex", "chatgpt"}:
+        return [_plan_codex(home / ".codex" / "config.toml", launch, app_id)]
+    if app_id == "kimi":
+        return [_plan_section(_kimi_config(home), "mcpServers", _entry(launch), app_id)]
+    if app_id == "cursor":
+        return [_plan_section(home / ".cursor" / "mcp.json", "mcpServers", _entry(launch), app_id)]
+    if app_id == "claude-desktop":
+        return [_plan_section(_support(home, system) / "Claude" / "claude_desktop_config.json", "mcpServers", _entry(launch), app_id)]
+    if app_id == "windsurf":
+        return [_plan_section(path, "mcpServers", _entry(launch), app_id) for path in _windsurf_configs(home, system)]
+    if app_id == "lmstudio":
+        return [_plan_section(home / ".lmstudio" / "mcp.json", "mcpServers", _entry(launch), app_id)]
+    if app_id == "jan":
+        return [_plan_section(_jan_config(home, system), "mcpServers", _entry(launch, active=True), app_id)]
+    if app_id == "zed":
+        changes = [_plan_section(_zed_settings(home, system), "context_servers", _entry(launch), app_id, zed=True)]
+    else:
+        raise _Refuse("Такой программы в списке нет.")
+    for change in changes:
+        _ensure_allowed(change.path, home)
+    return changes
+
+
+def _entry(launch: dict, *, typed: bool = False, active: bool = False) -> dict:
+    entry: dict = {}
+    if typed or active:
+        entry["type"] = "stdio"
+    entry["command"] = launch["command"]
+    entry["args"] = list(launch["args"])
+    if launch.get("env"):
+        entry["env"] = dict(launch["env"])
+    if active:
+        entry["active"] = True
+    return entry
+
+
+def _plan_section(path: Path, section: str, entry: dict, app_id: str, *, zed: bool = False) -> _Change:
+    before = _read_text(path)
+    try:
+        root = _load_pairs(before)
+    except json.JSONDecodeError:
+        if zed:
+            raise _Refuse("В настройках Zed есть комментарии или нестандартный JSON. Переписать файл и не потерять их нельзя. Я его не менял.") from None
+        raise _Refuse("Файл настроек повреждён. Я его не менял.") from None
+    found = False
+    for key, value in list(root):
+        if key != section:
+            continue
+        if not isinstance(value, _Pairs):
+            raise _Refuse("Файл настроек повреждён. Я его не менял.")
+        _upsert(value, "uchenik", _as_pairs(entry))
+        found = True
+    if not found:
+        root.append((section, _Pairs([("uchenik", _as_pairs(entry))])))
+    after = _dump_pairs(root) + "\n"
+    shared = ""
+    if app_id == "chatgpt":
+        shared = "Файл общий с Codex.\n"
+    display = (
+        f"{shared}Файл: {path}\n"
+        f"Меняю только запись «uchenik» в «{section}». Остальные записи остаются.\n"
+        + json.dumps({"uchenik": entry}, ensure_ascii=False, indent=2)
+    )
+    return _Change(app_id, path, before, after, display)
+
+
+def _plan_text(path: Path, text: str, app_id: str) -> _Change:
+    before = _read_text(path)
+    after = text if text.endswith("\n") else text + "\n"
+    display = f"Файл: {path}\nБудет записано целиком:\n{after}"
+    return _Change(app_id, path, before, after, display)
+
+
+def _plan_codex(path: Path, launch: dict, app_id: str) -> _Change:
+    before = _read_text(path)
+    text = _strip_table(before, "mcp_servers.uchenik")
+    block = (
+        "\n[mcp_servers.uchenik]\n"
+        f"command = {json.dumps(launch['command'], ensure_ascii=False)}\n"
+        f"args = {json.dumps(launch['args'], ensure_ascii=False)}\n"
+    )
+    if launch.get("env"):
+        block += "\n[mcp_servers.uchenik.env]\n"
+        for key, value in launch["env"].items():
+            if not str(key).isidentifier():
+                continue
+            block += f"{key} = {json.dumps(value, ensure_ascii=False)}\n"
+    after = (text + block).strip() + "\n"
+    shared = (
+        "Файл Codex. Его же читает Codex внутри программы ChatGPT. Обычный чат ChatGPT этот файл не читает.\n"
+        if app_id == "codex"
+        else "Это файл Codex, не обычного чата ChatGPT. Его читает Codex и Codex внутри программы ChatGPT.\n"
+    )
+    display = f"{shared}Файл: {path}\nМеняю только таблицу [mcp_servers.uchenik]. Остальное остаётся.\n{block.strip()}\n"
+    return _Change(app_id, path, before, after, display)
+
+
+def _read_text(path: Path) -> str:
+    if path.is_symlink():
+        raise _Refuse("Это ссылка, а не файл настроек. Я его не менял.")
+    if not path.exists():
+        return ""
+    try:
+        return path.read_text(encoding="utf-8")
+    except UnicodeError:
+        raise _Refuse("Файл настроек не в текстовой кодировке. Я его не менял.") from None
+
+
+def _ensure_allowed(path: Path, home: Path) -> None:
+    resolved = path.resolve()
+    home_root = home.resolve()
+    parents = {
+        home_root,
+        (home_root / ".claude"),
+        (home_root / ".codex"),
+        (home_root / ".kimi-code"),
+        (home_root / ".kimi"),
+    }
+    if resolved in _forbidden(home) or (path.name in {"AGENTS.md", "CLAUDE.md"} and path.parent.resolve() in parents):
+        raise _Refuse("Это общие инструкции. Ученик их не меняет.")
+
+
+def _forbidden(home: Path) -> set[Path]:
+    home = home.resolve()
+    names = [
+        home / "AGENTS.md",
+        home / ".claude" / "CLAUDE.md",
+        home / ".codex" / "AGENTS.md",
+        home / ".kimi-code" / "AGENTS.md",
+        home / ".kimi" / "AGENTS.md",
+    ]
+    return {path.resolve() for path in names}
+
+
+def _kimi_config(home: Path) -> Path:
+    raw = os.environ.get("KIMI_CODE_HOME", "").strip()
+    if raw:
+        candidate = Path(raw)
+        if _inside(candidate, home) or _real_home(home):
+            return candidate / "mcp.json"
+    return home / ".kimi-code" / "mcp.json"
+
+
+def _jan_config(home: Path, system: str) -> Path:
+    if system == "Windows":
+        return _support(home, system) / "Jan" / "data" / "mcp_config.json"
+    if system == "Darwin":
+        return home / "Library" / "Application Support" / "Jan" / "data" / "mcp_config.json"
+    root = home / ".local" / "share"
+    raw = os.environ.get("XDG_DATA_HOME", "").strip()
+    if raw:
+        candidate = Path(raw)
+        if _inside(candidate, home) or _real_home(home):
+            root = candidate
+    return root / "Jan" / "data" / "mcp_config.json"
+
+
+def _zed_settings(home: Path, system: str) -> Path:
+    if system == "Windows":
+        return _support(home, system) / "Zed" / "settings.json"
+    return _config(home, system) / "zed" / "settings.json"
+
+
+def _windsurf_configs(home: Path, system: str) -> list[Path]:
+    editor = home / ".codeium" / "windsurf" / "mcp_config.json"
+    if system == "Windows":
+        cascade = _support(home, system) / "devin" / "mcp_config.json"
+    else:
+        root = home / ".config"
+        raw = os.environ.get("XDG_CONFIG_HOME", "").strip()
+        if raw:
+            candidate = Path(raw)
+            if _inside(candidate, home) or _real_home(home):
+                root = candidate
+        cascade = root / "devin" / "mcp_config.json"
+    return [editor, cascade]
+
+
+def _inside(path: Path, home: Path) -> bool:
+    try:
+        path.resolve().relative_to(home.resolve())
+    except ValueError:
+        return False
+    return True
+
+
+def _real_home(home: Path) -> bool:
+    try:
+        return home.resolve() == Path.home().resolve()
     except OSError:
         return False
+
+
+def _system() -> str:
+    if sys.platform == "win32":
+        return "Windows"
+    if sys.platform == "darwin":
+        return "Darwin"
+    return "Linux"
 
 
 def _open_page(url: str) -> None:
@@ -222,21 +787,17 @@ def _specs(home: Path, system: str) -> list[dict]:
     support = _support(home, system)
     local = _local(home, system)
     config = _config(home, system)
+    zed_dir = _zed_settings(home, system).parent
     return [
         {
             "id": "vscode",
             "title": "VS Code",
-            "app": _first(
-                support / "Code",
-                local / "Programs" / "Microsoft VS Code",
-                Path("/Applications/Visual Studio Code.app"),
-                *_bins("code"),
-            ),
+            "app": _first(support / "Code", local / "Programs" / "Microsoft VS Code", Path("/Applications/Visual Studio Code.app"), *_bins("code")),
             "config": support / "Code" / "User" / "mcp.json",
             "marker": ("servers", "uchenik"),
-            "write": _write_vscode,
+            "planner": "vscode",
             "install": "https://code.visualstudio.com/Download",
-            "plain": "Ученик появится в VS Code и будет помнить те же занятия.",
+            "plain": "Ученик появится в чате VS Code и будет помнить те же занятия.",
         },
         {
             "id": "claude-code",
@@ -244,10 +805,10 @@ def _specs(home: Path, system: str) -> list[dict]:
             "app": _first(home / ".claude", home / ".claude.json", *_bins("claude")),
             "config": home / ".claude.json",
             "marker": ("mcpServers", "uchenik"),
-            "write": _write_mcp_servers,
+            "planner": "claude",
             "extension": "anthropic.claude-code-*",
             "install": "https://marketplace.visualstudio.com/items?itemName=anthropic.claude-code",
-            "plain": "Ученик появится в Claude Code и будет помнить те же занятия.",
+            "plain": "Ученик появится в Claude Code и в VS Code, и в командной строке, и будет помнить те же занятия.",
         },
         {
             "id": "codex",
@@ -255,7 +816,7 @@ def _specs(home: Path, system: str) -> list[dict]:
             "app": _first(home / ".codex", *_bins("codex")),
             "config": home / ".codex" / "config.toml",
             "marker": ("toml", "uchenik"),
-            "write": _write_codex,
+            "planner": "codex",
             "extension": "openai.chatgpt-*",
             "install": "https://marketplace.visualstudio.com/items?itemName=openai.chatgpt",
             "plain": "Ученик появится в Codex и будет помнить те же занятия.",
@@ -264,9 +825,9 @@ def _specs(home: Path, system: str) -> list[dict]:
             "id": "kimi",
             "title": "Kimi Code",
             "app": _first(home / ".kimi-code", home / ".kimi", *_bins("kimi")),
-            "config": home / ".kimi-code" / "mcp.json",
+            "config": _kimi_config(home),
             "marker": ("mcpServers", "uchenik"),
-            "write": _write_mcp_servers,
+            "planner": "kimi",
             "extension": "moonshot-ai.kimi-code-*",
             "install": "https://marketplace.visualstudio.com/items?itemName=moonshot-ai.kimi-code",
             "plain": "Ученик появится в Kimi Code и будет помнить те же занятия.",
@@ -277,7 +838,7 @@ def _specs(home: Path, system: str) -> list[dict]:
             "app": _first(home / ".cursor", Path("/Applications/Cursor.app"), local / "Programs" / "cursor"),
             "config": home / ".cursor" / "mcp.json",
             "marker": ("mcpServers", "uchenik"),
-            "write": _write_mcp_servers,
+            "planner": "cursor",
             "install": "https://cursor.com/download",
             "plain": "Ученик появится в Cursor и будет помнить те же занятия.",
         },
@@ -287,19 +848,20 @@ def _specs(home: Path, system: str) -> list[dict]:
             "app": _first(support / "Claude", Path("/Applications/Claude.app")),
             "config": support / "Claude" / "claude_desktop_config.json",
             "marker": ("mcpServers", "uchenik"),
-            "write": _write_mcp_servers,
+            "planner": "claude-desktop",
             "install": "https://claude.com/download",
             "plain": "Ученик появится в Claude и будет помнить те же занятия.",
         },
         {
             "id": "chatgpt",
             "title": "ChatGPT",
+            "label": "Codex в ChatGPT",
             "app": _first(Path("/Applications/ChatGPT.app"), local / "Programs" / "ChatGPT"),
-            "config": None,
-            "marker": None,
-            "write": None,
+            "config": home / ".codex" / "config.toml",
+            "marker": ("toml", "uchenik"),
+            "planner": "chatgpt",
             "install": "https://chatgpt.com/download",
-            "plain": "У ChatGPT на компьютере нет файла подключения. Открой её настройки или поставь Claude Code.",
+            "plain": "Кнопка подключает Codex, в том числе Codex внутри программы ChatGPT. Обычный чат ChatGPT так не подключается.",
         },
         {
             "id": "windsurf",
@@ -307,7 +869,7 @@ def _specs(home: Path, system: str) -> list[dict]:
             "app": _first(home / ".codeium" / "windsurf", Path("/Applications/Windsurf.app")),
             "config": home / ".codeium" / "windsurf" / "mcp_config.json",
             "marker": ("mcpServers", "uchenik"),
-            "write": _write_windsurf,
+            "planner": "windsurf",
             "install": "https://windsurf.com/download",
             "plain": "Ученик появится в Windsurf и будет помнить те же занятия.",
         },
@@ -317,37 +879,38 @@ def _specs(home: Path, system: str) -> list[dict]:
             "app": _first(home / ".lmstudio", support / "LM Studio", Path("/Applications/LM Studio.app")),
             "config": home / ".lmstudio" / "mcp.json",
             "marker": ("mcpServers", "uchenik"),
-            "write": _write_mcp_servers,
+            "planner": "lmstudio",
             "install": "https://lmstudio.ai/",
             "plain": "Ученик появится в LM Studio и будет помнить те же занятия.",
         },
         {
             "id": "cherry",
             "title": "Cherry Studio",
-            "app": _first(support / "cherry-studio", Path("/Applications/Cherry Studio.app")),
+            "app": _first(support / "cherry-studio", support / "Cherry Studio", Path("/Applications/Cherry Studio.app")),
             "config": None,
             "marker": None,
-            "write": None,
+            "planner": None,
+            "protocol": "cherry",
             "install": "https://www.cherry-ai.com/",
-            "plain": "Подключить файлом нельзя. Открой Cherry Studio, настройки MCP, и вставь скопированную настройку.",
+            "plain": "Кнопка откроет Cherry Studio. Там нажми Install и подтверди добавление Ученика. Пока не подтвердишь, он не включится.",
         },
         {
             "id": "jan",
             "title": "Jan",
-            "app": _first(home / ".jan", support / "Jan", Path("/Applications/Jan.app")),
-            "config": support / "Jan" / "data" / "mcp_config.json",
+            "app": _first(_jan_config(home, system).parents[1], home / ".jan", Path("/Applications/Jan.app")),
+            "config": _jan_config(home, system),
             "marker": ("mcpServers", "uchenik"),
-            "write": _write_mcp_servers,
+            "planner": "jan",
             "install": "https://jan.ai/",
             "plain": "Ученик появится в Jan и будет помнить те же занятия.",
         },
         {
             "id": "zed",
             "title": "Zed",
-            "app": _first(config / "zed", Path("/Applications/Zed.app")),
-            "config": config / "zed" / "settings.json",
+            "app": _first(zed_dir, Path("/Applications/Zed.app"), *_bins("zed")),
+            "config": _zed_settings(home, system),
             "marker": ("context_servers", "uchenik"),
-            "write": _write_zed,
+            "planner": "zed",
             "install": "https://zed.dev/download",
             "plain": "Ученик появится в Zed и будет помнить те же занятия.",
         },
@@ -373,31 +936,7 @@ def _local(home: Path, system: str) -> Path:
 def _config(home: Path, system: str) -> Path:
     if system == "Windows":
         return Path(os.environ.get("APPDATA") or home / "AppData" / "Roaming")
-    if system == "Darwin":
-        return home / ".config"
     return home / ".config"
-
-
-_SKILL = """---
-name: uchenik
-description: Ученик на этом компьютере. Курс, опись, вебинар и знания.
----
-
-Когда человек говорит «Ученик, пройди курс», вызови пройти_курс и передай адрес кабинета.
-Пароль не проси и не сохраняй: человек входит сам в окне Ученика.
-Когда спрашивает «что было на вебинаре», вызови выжимки и опись.
-Чтобы найти занятие, вызови поиск_в_знаниях.
-Список уроков программы — уроки_каталога.
-Не выдумывай уроки и цитаты.
-"""
-
-_AGENTS_SECTION = """
-<!-- uchenik-agent -->
-## Ученик
-
-В чате можно сказать: «Ученик, пройди курс» или «что было на вебинаре».
-Ученик открывает кабинет, собирает опись и кладёт конспект в знания. Пароль он не видит.
-"""
 
 
 def _bins(*names: str) -> list[Path]:
@@ -420,7 +959,7 @@ def _extension_binary(home: Path, folder_glob: str, names: tuple[str, ...]) -> s
     for folder in folders:
         for pattern in names:
             try:
-                matches = [path for path in folder.glob(pattern) if path.is_file() and not path.is_symlink()]
+                matches = [item for item in folder.glob(pattern) if item.is_file() and not item.is_symlink()]
             except OSError:
                 continue
             if matches:
@@ -441,28 +980,6 @@ def _cli_env(home: Path) -> dict:
     env["USERPROFILE"] = str(home)
     env["NO_PROXY"] = "*"
     return env
-
-
-def _try_claude_cli(home: Path, launch: dict) -> bool:
-    exe = _claude_binary(home)
-    if not exe:
-        return False
-    from uchenik.winquiet import run as quiet_run
-
-    try:
-        quiet_run(
-            [exe, "mcp", "add", "-s", "user", "uchenik", "--", launch["command"], *launch["args"]],
-            timeout=20,
-            cwd=str(home),
-            env=_cli_env(home),
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            check=False,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return False
-    return True
 
 
 def cli_sees(home: Path, program: str) -> bool | None:
@@ -494,41 +1011,6 @@ def cli_sees(home: Path, program: str) -> bool | None:
     return "uchenik" in ((result.stdout or "") + (result.stderr or "")).lower()
 
 
-_AGENT = """---
-name: uchenik
-description: Ученик на этом компьютере. Курс, вебинар и знания.
-tools: mcp__uchenik__поиск_в_знаниях, mcp__uchenik__уроки_каталога, mcp__uchenik__опись, mcp__uchenik__выжимки, mcp__uchenik__пройти_курс, mcp__uchenik__вебинар_начать, mcp__uchenik__вебинар_закончить
----
-
-Ты Ученик. Пароль не проси и не сохраняй.
-Просят пройти курс — вызывай инструмент пройти_курс.
-Спрашивают про вебинар — вызывай выжимки и опись.
-Ищут занятие — вызывай поиск_в_знаниях.
-"""
-
-
-def _install_skill(home: Path) -> bool:
-    skill = home / ".claude" / "skills" / "uchenik" / "SKILL.md"
-    skill.parent.mkdir(parents=True, exist_ok=True)
-    skill.write_text(_SKILL, encoding="utf-8")
-    _append_section(home / ".claude" / "CLAUDE.md")
-    agents = home / "AGENTS.md"
-    if agents.is_file() and not agents.is_symlink():
-        _append_section(agents)
-    return True
-
-
-def _write_claude_agent(home: Path) -> None:
-    path = home / ".claude" / "agents" / "uchenik.md"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(_AGENT, encoding="utf-8")
-
-
-def _append_agents(path: Path) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    _append_section(path)
-
-
 def _found(home: Path, extension: str, marker: Path | None, extra: Path | None, binary: str) -> bool:
     if _extension_ready(home, extension):
         return True
@@ -539,16 +1021,6 @@ def _found(home: Path, extension: str, marker: Path | None, extra: Path | None, 
     return bool(shutil.which(binary))
 
 
-def _append_section(path: Path) -> None:
-    existing = path.read_text(encoding="utf-8") if path.is_file() and not path.is_symlink() else ""
-    if "uchenik-agent" in existing:
-        return
-    if path.is_file():
-        _backup("agents-note", path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(existing.rstrip() + "\n" + _AGENTS_SECTION, encoding="utf-8")
-
-
 def _first(*paths: Path) -> Path | None:
     for path in paths:
         if path.exists():
@@ -556,29 +1028,25 @@ def _first(*paths: Path) -> Path | None:
     return paths[0] if paths else None
 
 
-def _server_entry(launch: dict) -> dict:
-    entry = {"command": launch["command"], "args": launch["args"]}
-    if launch.get("env"):
-        entry["env"] = launch["env"]
-    return entry
+def _installed(spec: dict, home: Path) -> bool:
+    if not spec:
+        return False
+    if _exists(spec.get("app")):
+        return True
+    pattern = str(spec.get("extension") or "")
+    return _extension_ready(home, pattern)
 
 
-def _read_json(path: Path) -> dict:
-    if not path.exists():
-        return {}
-    found = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(found, dict):
-        raise ValueError("json")
-    return found
+def _extension_ready(home: Path, pattern: str) -> bool:
+    root = home / ".vscode" / "extensions"
+    try:
+        return bool(pattern) and root.is_dir() and any(root.glob(pattern))
+    except OSError:
+        return False
 
 
-def _write_json(path: Path, payload: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-
-
-class _Pairs(list):
-    """Пары ключ-значение. Одинаковые ключи не схлопываются."""
+def _exists(path: Path | None) -> bool:
+    return bool(path and path.exists())
 
 
 def _as_pairs(value):
@@ -594,7 +1062,7 @@ def _load_pairs(text: str) -> _Pairs:
         return _Pairs()
     loaded = json.loads(text, object_pairs_hook=lambda pairs: _Pairs(pairs))
     if not isinstance(loaded, _Pairs):
-        raise ValueError("json")
+        raise json.JSONDecodeError("object", text, 0)
     return loaded
 
 
@@ -607,6 +1075,17 @@ def _dump_pairs(value, level: int = 0) -> str:
             comma = "," if index < last else ""
             lines.append(f"{pad}  {json.dumps(key, ensure_ascii=False)}: {_dump_pairs(item, level + 1)}{comma}")
         lines.append(pad + "}")
+        return "\n".join(lines)
+    if isinstance(value, list):
+        if not value:
+            return "[]"
+        pad = "  " * level
+        lines = ["["]
+        last = len(value) - 1
+        for index, item in enumerate(value):
+            comma = "," if index < last else ""
+            lines.append(f"{pad}  {_dump_pairs(item, level + 1)}{comma}")
+        lines.append(pad + "]")
         return "\n".join(lines)
     if isinstance(value, dict):
         return _dump_pairs(_as_pairs(value), level)
@@ -621,115 +1100,15 @@ def _upsert(pairs: _Pairs, key: str, value) -> None:
     pairs.append((key, value))
 
 
-def _write_mcp_servers(path: Path, launch: dict, source_text: str | None = None) -> None:
-    if source_text is None:
-        source_text = path.read_text(encoding="utf-8") if path.exists() else ""
-    root = _load_pairs(source_text)
-    servers = None
-    for key, value in root:
-        if key == "mcpServers" and isinstance(value, _Pairs):
-            servers = value
-    if servers is None:
-        servers = _Pairs()
-        root.append(("mcpServers", servers))
-    _upsert(servers, "uchenik", _as_pairs(_server_entry(launch)))
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(_dump_pairs(root) + "\n", encoding="utf-8")
-
-
-def _write_windsurf(path: Path, launch: dict) -> None:
-    _write_mcp_servers(path, launch)
-    home = path.parents[2]
-    _write_mcp_servers(home / ".config" / "devin" / "mcp_config.json", launch)
-
-
-def _write_vscode(path: Path, launch: dict) -> None:
-    payload = _read_json(path)
-    servers = payload.get("servers")
-    if not isinstance(servers, dict):
-        servers = {}
-    entry = {"type": "stdio", **_server_entry(launch)}
-    servers["uchenik"] = entry
-    payload["servers"] = servers
-    _write_json(path, payload)
-
-
-def _write_zed(path: Path, launch: dict) -> None:
-    payload = _read_json(path)
-    servers = payload.get("context_servers")
-    if not isinstance(servers, dict):
-        servers = {}
-    servers["uchenik"] = {"command": {"path": launch["command"], "args": launch["args"]}, "source": "custom"}
-    payload["context_servers"] = servers
-    _write_json(path, payload)
-
-
-def _extension_ready(home: Path, pattern: str) -> bool:
-    root = home / ".vscode" / "extensions"
-    try:
-        return bool(pattern) and root.is_dir() and any(root.glob(pattern))
-    except OSError:
-        return False
-
-
-def _apply(app_id: str, home: Path, system: str, launch: dict) -> bool:
-    spec = _one(app_id, home, system)
-    if spec is None or not spec.get("write") or spec.get("config") is None:
-        return False
-    path = spec["config"]
-    original = path.read_text(encoding="utf-8") if path.is_file() and not path.is_symlink() else ""
-    backup = _backup(app_id, path)
-    try:
-        if spec["write"] is _write_mcp_servers or spec["write"] is _write_windsurf:
-            spec["write"](path, launch)
-        else:
-            spec["write"](path, launch)
-        if not _readable(spec, launch):
-            raise ValueError("unreadable")
-    except (OSError, ValueError, json.JSONDecodeError):
-        _restore_file(backup, path)
-        if original and not path.exists():
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(original, encoding="utf-8")
-        return False
-    _remember(app_id, backup, path)
-    return True
-
-
-def _readable(spec: dict, launch: dict) -> bool:
-    path = spec.get("config")
-    if path is None or not path.is_file():
-        return False
-    try:
-        text = path.read_text(encoding="utf-8")
-    except OSError:
-        return False
-    marker = spec.get("marker")
-    if marker and marker[0] == "toml":
-        return "[mcp_servers.uchenik]" in text and "Ученик\\" not in text and "/Ученик/" not in text
-    try:
-        data = json.loads(text)
-    except json.JSONDecodeError:
-        return False
-    key = marker[0] if marker else "mcpServers"
-    section = data.get(key)
-    if not isinstance(section, dict) or "uchenik" not in section:
-        return False
-    command = section["uchenik"].get("command")
-    if isinstance(command, dict):
-        command = command.get("path")
-    return bool(command) and "Ученик" not in str(command)
-
-
 def _strip_table(text: str, table: str) -> str:
     lines = text.splitlines()
     kept = []
     skip = False
-    header = f"[{table}]"
     for line in lines:
         stripped = line.strip()
         if stripped.startswith("[") and stripped.endswith("]"):
-            skip = stripped == header
+            name = stripped[1:-1].strip()
+            skip = name == table or name.startswith(table + ".")
             if skip:
                 continue
         if not skip:
@@ -737,49 +1116,64 @@ def _strip_table(text: str, table: str) -> str:
     return "\n".join(kept).strip()
 
 
-def _write_codex(path: Path, launch: dict) -> None:
-    text = path.read_text(encoding="utf-8") if path.exists() else ""
-    text = _strip_table(text, "mcp_servers.uchenik")
-    block = (
-        "\n[mcp_servers.uchenik]\n"
-        f"command = {json.dumps(launch['command'], ensure_ascii=False)}\n"
-        f"args = {json.dumps(launch['args'], ensure_ascii=False)}\n"
-    )
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text((text + block).strip() + "\n", encoding="utf-8")
-
-
 def _connected(path: Path | None, marker) -> bool:
-    if path is None or marker is None or not path.exists():
+    if path is None or marker is None or not path.exists() or path.is_symlink():
         return False
     kind, name = marker
-    if kind == "toml":
-        return f"[mcp_servers.{name}]" in path.read_text(encoding="utf-8")
     try:
-        payload = _read_json(path)
-    except (OSError, ValueError, json.JSONDecodeError):
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        return False
+    if kind == "toml":
+        return f"[mcp_servers.{name}]" in text
+    try:
+        payload = json.loads(text)
+    except json.JSONDecodeError:
         return False
     section = payload.get(kind)
     return isinstance(section, dict) and name in section
 
 
-def _backup(app_id: str, path: Path) -> Path | None:
+def _atomic_write(path: Path, text: str) -> None:
+    if path.is_symlink():
+        raise _Refuse("Это ссылка, а не файл настроек. Я его не менял.")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(f".{path.name}.uchenik-tmp")
+    with temporary.open("w", encoding="utf-8", newline="\n") as handle:
+        handle.write(text)
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(temporary, path)
+
+
+def _backup_file(app_id: str, path: Path, index: int) -> Path | None:
     if not path.exists():
         return None
-    folder = data_dir() / "connect-backups"
+    folder = data_dir() / "connect-backups" / app_id
     folder.mkdir(parents=True, exist_ok=True)
-    target = folder / f"{app_id}-{path.name}.bak"
+    target = folder / f"{index}-{path.name}.bak"
     shutil.copy2(path, target)
     return target
 
 
-def _restore_file(backup: Path | None, path: Path) -> None:
-    if backup and backup.exists():
-        path.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(backup, path)
-        return
-    if path.exists():
-        path.unlink()
+def _restore_files(files: list[dict]) -> None:
+    for item in reversed(files):
+        path = Path(item["path"])
+        if path.is_symlink():
+            continue
+        backup = Path(item["backup"]) if item.get("backup") else None
+        if item.get("existed") and backup and backup.is_file():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(backup, path)
+            continue
+        if not item.get("existed") and path.is_file():
+            path.unlink()
+
+
+def _state_files(item: dict) -> list[dict]:
+    if isinstance(item.get("files"), list):
+        return [dict(row) for row in item["files"] if isinstance(row, dict)]
+    return [{"path": item.get("path") or "", "backup": item.get("backup") or "", "existed": bool(item.get("backup"))}]
 
 
 def _state_path() -> Path:
@@ -803,7 +1197,70 @@ def _write_state(payload: dict) -> None:
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-def _remember(app_id: str, backup: Path | None, path: Path) -> None:
-    state = _state()
-    state[app_id] = {"path": str(path), "backup": str(backup) if backup else ""}
-    _write_state(state)
+def _preview_path() -> Path:
+    return data_dir() / "connect-previews.json"
+
+
+def _previews() -> dict:
+    path = _preview_path()
+    if not path.exists():
+        return {}
+    try:
+        found = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return found if isinstance(found, dict) else {}
+
+
+def _write_previews(payload: dict) -> None:
+    path = _preview_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        return
+
+
+def _drop_preview(preview_id: str) -> None:
+    stored = _previews()
+    stored.pop(preview_id, None)
+    _write_previews(stored)
+
+
+def _change_from(item: dict) -> _Change:
+    return _Change(str(item["app_id"]), Path(item["path"]), str(item["before"]), str(item["after"]), str(item["display"]))
+
+
+def _preview_id(app_id: str, changes: list[_Change]) -> str:
+    payload = [{"path": str(change.path), "before": change.before, "after": change.after} for change in changes]
+    raw = json.dumps({"app": app_id, "files": payload}, ensure_ascii=False, sort_keys=True).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()[:32]
+
+
+@contextmanager
+def _lock():
+    path = data_dir() / "connect.lock"
+    deadline = time.time() + 5
+    descriptor = None
+    while descriptor is None:
+        try:
+            descriptor = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            try:
+                if time.time() - path.stat().st_mtime > 30:
+                    path.unlink()
+                    continue
+            except OSError:
+                pass
+            if time.time() > deadline:
+                raise _Refuse("Сейчас записывается другая настройка. Повтори через несколько секунд.") from None
+            time.sleep(0.05)
+    try:
+        yield
+    finally:
+        os.close(descriptor)
+        try:
+            path.unlink()
+        except OSError:
+            return

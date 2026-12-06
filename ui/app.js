@@ -288,14 +288,18 @@ async function loadSettings() {
 
 document.getElementById("connect-vscode").onclick = async () => {
   const box = document.getElementById("settings-status");
-  if (box) box.textContent = "Ищу VS Code и дописываю настройку.";
+  if (box) box.textContent = "Смотрю, что именно записать.";
   try {
-    const result = await api("/v1/connect", {
+    const prepared = await api("/v1/connect", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ vscode: true }),
     });
-    if (box) box.textContent = result.summary || "Готово.";
+    if (prepared.status !== "needs_confirm") {
+      if (box) box.textContent = prepared.summary || "";
+      return;
+    }
+    showConnectPreview(box, prepared, { vscode: true, confirm: prepared.preview_id });
   } catch (error) {
     if (box) box.textContent = error.message;
   }
@@ -393,12 +397,86 @@ function connectCard(app) {
 
 let wizardLinked = false;
 
+function statusNear(node) {
+  const host = node && (node.closest("#wizard-2") || node.closest("#connect") || node.closest("#settings"));
+  if (host) {
+    const found = host.querySelector("#wizard-connect-status, #connect-status, #settings-status");
+    if (found) return found;
+  }
+  return document.getElementById("connect-status");
+}
+
+function showConnectPreview(box, prepared, body) {
+  if (!box) return;
+  box.style.whiteSpace = "pre-wrap";
+  box.textContent = (prepared.summary || "") + "\n\n" + (prepared.preview || "");
+  let button = box.nextElementSibling;
+  if (!button || button.dataset.confirmWrite !== "1") {
+    button = document.createElement("button");
+    button.className = "btn primary";
+    button.type = "button";
+    button.dataset.confirmWrite = "1";
+    button.textContent = prepared.confirm_label || "Записать";
+    box.insertAdjacentElement("afterend", button);
+  }
+  button.hidden = false;
+  button.disabled = false;
+  button.textContent = prepared.confirm_label || "Записать";
+  button.onclick = async () => {
+    button.disabled = true;
+    try {
+      const result = await api("/v1/connect", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      box.textContent = result.summary || "";
+      button.hidden = true;
+      offerRestart(box, result);
+      if (result.status === "completed") {
+        wizardLinked = true;
+        paintWizardBar();
+        loadConnect();
+      }
+    } catch (error) {
+      box.textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
+  };
+}
+
+function offerRestart(box, result) {
+  if (!box || !box.parentElement) return;
+  box.parentElement.querySelectorAll("[data-restart-app]").forEach((node) => node.remove());
+  for (const item of result.restart || []) {
+    if (!item.running) continue;
+    const button = document.createElement("button");
+    button.className = "btn";
+    button.type = "button";
+    button.dataset.restartApp = item.id;
+    button.textContent = "Перезапустить " + item.title;
+    button.onclick = async () => {
+      button.disabled = true;
+      try {
+        const done = await api("/v1/connect", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: item.id, confirm_restart: true }),
+        });
+        box.textContent = done.summary || "";
+        button.hidden = true;
+      } catch (error) {
+        box.textContent = error.message;
+        button.disabled = false;
+      }
+    };
+    box.insertAdjacentElement("afterend", button);
+  }
+}
+
 async function loadConnect() {
   const data = await api("/v1/connect");
-  const stdio = document.getElementById("connect-stdio");
-  const http = document.getElementById("connect-http");
-  if (stdio) stdio.value = data.snippet.stdio;
-  if (http) http.value = data.snippet.http;
   const apps = data.apps || [];
   const present = apps.filter((app) => app.installed);
   const absent = apps.filter((app) => !app.installed);
@@ -436,19 +514,29 @@ function bindConnectClicks(root) {
     }
     const connect = event.target.closest("[data-connect]");
     if (!connect) return;
-    const box = document.getElementById("wizard-connect-status") || document.getElementById("connect-status");
+    const box = statusNear(connect);
     try {
-      const result = await api("/v1/connect", {
+      if (connect.dataset.undo) {
+        const result = await api("/v1/connect", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: connect.dataset.connect, undo: true }),
+        });
+        if (box) box.textContent = result.summary || "";
+        if (box) offerRestart(box, result);
+        loadConnect();
+        return;
+      }
+      const prepared = await api("/v1/connect", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(connect.dataset.undo ? { id: connect.dataset.connect, undo: true } : { id: connect.dataset.connect }),
+        body: JSON.stringify({ id: connect.dataset.connect }),
       });
-      if (box) box.textContent = result.summary || "";
-      if (!connect.dataset.undo && result.status === "completed") {
-        wizardLinked = true;
-        paintWizardBar();
+      if (prepared.status !== "needs_confirm") {
+        if (box) box.textContent = prepared.summary || "";
+        return;
       }
-      loadConnect();
+      showConnectPreview(box, prepared, { id: connect.dataset.connect, confirm: prepared.preview_id });
     } catch (error) {
       if (box) box.textContent = error.message;
     }
@@ -457,17 +545,6 @@ function bindConnectClicks(root) {
 
 bindConnectClicks(document.getElementById("connect-apps"));
 bindConnectClicks(document.getElementById("wizard-apps"));
-
-document.getElementById("connect-copy").onclick = async () => {
-  const text = document.getElementById("connect-stdio").value + "\n\n" + document.getElementById("connect-http").value;
-  const box = document.getElementById("connect-status");
-  try {
-    await navigator.clipboard.writeText(text);
-    box.textContent = "Настройка скопирована. Вставьте её в свою программу.";
-  } catch (error) {
-    box.textContent = "Не удалось скопировать. Откройте «Подробнее» у программы или попросите вставить текст из окна.";
-  }
-};
 
 async function loadCapture() {
   const data = await api("/v1/capture");

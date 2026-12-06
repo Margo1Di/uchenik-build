@@ -210,10 +210,11 @@ class SecurityTests(unittest.TestCase):
             )
             self.assertEqual(imported[0], 200)
             self.assertEqual(imported[1]["status"], "completed")
-            from uchenik.mcp_server import uchenik_status
+            from uchenik.mcp_server import _forward
 
-            status = uchenik_status()
-            self.assertNotEqual(status.get("status"), "blocked")
+            status = _forward({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "uchenik_status", "arguments": {}}})
+            self.assertIn("result", status)
+            self.assertFalse(status["result"].get("isError"))
             self._stop(port)
         finally:
             if proc.poll() is None:
