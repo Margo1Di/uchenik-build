@@ -6,6 +6,7 @@ av==19.0.2
 numpy==1.26.4
 keyring==25.7.0
 cryptography==44.0.3
+tzdata==2026.6
 aiogram==3.34.0
 telethon==1.44.0
 opentele2==1.2.1
