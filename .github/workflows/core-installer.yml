@@ -90,8 +90,6 @@ jobs:
             --hidden-import numpy \
             --hidden-import keyring \
             --collect-submodules keyring \
-            --hidden-import aiogram \
-            --hidden-import aiohttp \
             --hidden-import telethon \
             --hidden-import opentele2 \
             --hidden-import sherpa_onnx \
@@ -210,8 +208,6 @@ jobs:
             --hidden-import numpy \
             --hidden-import keyring \
             --collect-submodules keyring \
-            --hidden-import aiogram \
-            --hidden-import aiohttp \
             --hidden-import telethon \
             --hidden-import opentele2 \
             --hidden-import sherpa_onnx \
