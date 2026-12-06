@@ -5,12 +5,69 @@ use std::io::{Read, Write};
 use std::os::windows::process::CommandExt;
 use std::net::TcpStream;
 use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU32, Ordering};
+use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
 
 static CORE_PID: AtomicU32 = AtomicU32::new(0);
 static CORE_PORT: AtomicU16 = AtomicU16::new(8765);
 static QUITTING: AtomicBool = AtomicBool::new(false);
+
+struct FloatPlace {
+    x: f64,
+    y: f64,
+}
+
+static FLOAT_PLACE: Mutex<Option<FloatPlace>> = Mutex::new(None);
+
+fn float_on_top_allowed() -> bool {
+    // «Поверх окон» только после живой проверки на Windows и Mac. Без неё флаг выключен.
+    matches!(
+        std::env::var("UCHENIK_FLOAT_ONTOP_PROVEN").ok().as_deref(),
+        Some("win+mac")
+    )
+}
+
+fn remember_float(window: &tauri::WebviewWindow) {
+    let scale = window.scale_factor().unwrap_or(1.0);
+    if scale <= 0.0 {
+        return;
+    }
+    let Ok(size) = window.inner_size() else {
+        return;
+    };
+    if size.height as f64 / scale < 160.0 {
+        return;
+    }
+    let Ok(pos) = window.outer_position() else {
+        return;
+    };
+    *FLOAT_PLACE.lock().expect("float place") = Some(FloatPlace {
+        x: pos.x as f64 / scale,
+        y: pos.y as f64 / scale,
+    });
+}
+
+fn place_float(window: &tauri::WebviewWindow) {
+    if let Some(place) = FLOAT_PLACE.lock().expect("float place").as_ref() {
+        let _ = window.set_position(tauri::Position::Logical(tauri::LogicalPosition {
+            x: place.x,
+            y: place.y,
+        }));
+        return;
+    }
+    let Ok(Some(monitor)) = window.current_monitor() else {
+        return;
+    };
+    let area = monitor.work_area();
+    let scale = monitor.scale_factor();
+    if scale <= 0.0 {
+        return;
+    }
+    let x = area.position.x as f64 / scale + area.size.width as f64 / scale - 320.0 - 16.0;
+    let y = area.position.y as f64 / scale + 72.0;
+    let _ = window.set_position(tauri::Position::Logical(tauri::LogicalPosition { x, y }));
+}
 
 use tauri::Manager;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
@@ -94,6 +151,7 @@ fn show_float(app: &tauri::AppHandle) {
         if let Ok(parsed) = url.parse() {
             let _ = window.navigate(parsed);
         }
+        let _ = window.set_always_on_top(float_on_top_allowed());
         let _ = window.show();
         let _ = window.set_focus();
         return;
@@ -103,15 +161,25 @@ fn show_float(app: &tauri::AppHandle) {
     };
     let Ok(window) = tauri::WebviewWindowBuilder::new(app, "float", tauri::WebviewUrl::External(parsed))
         .title("Ученик · Учимся вместе")
-        .inner_size(320.0, 440.0)
-        .min_inner_size(320.0, 72.0)
+        .inner_size(320.0, 460.0)
+        .min_inner_size(320.0, 96.0)
+        .max_inner_size(320.0, 640.0)
         .decorations(false)
-        .resizable(true)
+        .resizable(false)
+        .always_on_top(float_on_top_allowed())
         .skip_taskbar(false)
         .build()
     else {
         return;
     };
+    let _ = window.set_always_on_top(float_on_top_allowed());
+    place_float(&window);
+    let watched = window.clone();
+    window.on_window_event(move |event| {
+        if let tauri::WindowEvent::Moved(_) = event {
+            remember_float(&watched);
+        }
+    });
     let _ = window.show();
     let _ = window.set_focus();
 }
@@ -124,14 +192,16 @@ fn open_float(app: tauri::AppHandle) {
 #[tauri::command]
 fn float_compact(app: tauri::AppHandle) {
     if let Some(window) = app.get_webview_window("float") {
-        let _ = window.set_size(tauri::Size::Logical(tauri::LogicalSize { width: 320.0, height: 72.0 }));
+        remember_float(&window);
+        let _ = window.set_size(tauri::Size::Logical(tauri::LogicalSize { width: 320.0, height: 132.0 }));
     }
 }
 
 #[tauri::command]
 fn float_restore(app: tauri::AppHandle) {
     if let Some(window) = app.get_webview_window("float") {
-        let _ = window.set_size(tauri::Size::Logical(tauri::LogicalSize { width: 320.0, height: 440.0 }));
+        let _ = window.set_size(tauri::Size::Logical(tauri::LogicalSize { width: 320.0, height: 460.0 }));
+        place_float(&window);
         let _ = window.show();
         let _ = window.set_focus();
     }
@@ -453,6 +523,24 @@ fn core_origin() -> String {
     format!("http://127.0.0.1:{}", CORE_PORT.load(Ordering::SeqCst))
 }
 
+fn apply_shot_size(window: &tauri::WebviewWindow, page: &str) {
+    let from_env = std::env::var("UCHENIK_WINDOW").unwrap_or_default();
+    let spec = if page == "home-1024" { "1024x640" } else { from_env.as_str() };
+    let Some((width, height)) = spec.split_once('x') else {
+        return;
+    };
+    let Ok(width) = width.parse::<f64>() else {
+        return;
+    };
+    let Ok(height) = height.parse::<f64>() else {
+        return;
+    };
+    if !(320.0..=4000.0).contains(&width) || !(240.0..=4000.0).contains(&height) {
+        return;
+    }
+    let _ = window.set_size(tauri::Size::Logical(tauri::LogicalSize { width, height }));
+}
+
 fn fit_work_area(app: &tauri::App) {
     let Some(window) = app.get_webview_window("main") else {
         return;
@@ -479,6 +567,9 @@ fn open_start_page(app: &tauri::App) {
     let origin = core_origin();
     let url = match page.as_str() {
         "ready" => format!("{origin}/?page=home&ready=1"),
+        "wizard" => format!("{origin}/?page=home&wizard=1"),
+        "home-dark" => format!("{origin}/?page=home&ready=1&theme=dark"),
+        "home-1024" => format!("{origin}/?page=home&ready=1"),
         "float" => format!("{origin}/float.html"),
         "shtirlits" => format!("{origin}/?page=learning&open=01-shtirlits"),
         "opis" => format!("{origin}/?page=learning&kurs=opis"),
@@ -493,6 +584,7 @@ fn open_start_page(app: &tauri::App) {
     if let Ok(url) = url.parse() {
         let _ = window.navigate(url);
     }
+    apply_shot_size(&window, &page);
     if page == "float" {
         show_float(app.handle());
     }
@@ -557,4 +649,18 @@ fn main() {
                 }
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::float_on_top_allowed;
+
+    #[test]
+    fn float_is_not_on_top_without_native_proof() {
+        std::env::remove_var("UCHENIK_FLOAT_ONTOP_PROVEN");
+        assert!(!float_on_top_allowed());
+        std::env::set_var("UCHENIK_FLOAT_ONTOP_PROVEN", "win+mac");
+        assert!(float_on_top_allowed());
+        std::env::remove_var("UCHENIK_FLOAT_ONTOP_PROVEN");
+    }
 }

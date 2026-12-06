@@ -1,35 +1,39 @@
 const pages = ["home", "learning", "chat", "knowledge", "notes", "skills", "development", "connect", "telegram", "settings", "activity"];
 
+const trail = ["home", "learning", "chat", "knowledge", "notes", "skills", "development", "settings"];
+let currentPage = "home";
+
 function show(name) {
+  currentPage = pages.includes(name) ? name : "home";
+  banner("");
   pages.forEach((page) => {
-    document.getElementById(page).hidden = page !== name;
+    document.getElementById(page).hidden = page !== currentPage;
   });
-  const section = document.getElementById(name);
-  const title = section && section.querySelector("h1");
-  const where = document.getElementById("where");
-  if (where) where.textContent = title ? title.textContent : "Главная";
+  placeWhere();
   document.querySelectorAll("nav a").forEach((link) => {
-    link.classList.toggle("active", link.dataset.go === name);
+    link.classList.toggle("active", link.dataset.go === currentPage);
   });
-  if (name === "chat") loadTurns();
-  if (name === "activity") loadTasks();
-  if (name === "settings") {
-    loadSettings();
-    loadTelegram();
+  if (currentPage === "chat") loadTurns().catch((error) => banner(explain(error)));
+  if (currentPage === "activity") loadTasks().catch((error) => banner(explain(error)));
+  if (currentPage === "settings") {
+    loadSettings().catch((error) => banner(explain(error)));
+    loadTelegram().catch((error) => banner(explain(error)));
   }
-  if (name === "connect") loadConnect();
-  if (name === "telegram") loadTelegram();
-  if (name === "home") loadContinue();
-  if (name === "learning" || name === "notes") loadDocuments();
-  if (name === "learning") {
-    loadCapture();
-    loadProgram();
-    loadWebinarSound();
-    loadKurs();
+  if (currentPage === "connect") loadConnect().catch((error) => banner(explain(error)));
+  if (currentPage === "telegram") loadTelegram().catch((error) => banner(explain(error)));
+  if (currentPage === "home") loadContinue().catch((error) => banner(explain(error)));
+  if (currentPage === "learning") loadDocuments().catch((error) => banner(explain(error)));
+  if (currentPage === "notes") loadNotes().catch((error) => banner(explain(error)));
+  if (currentPage === "learning") {
+    loadCapture().catch((error) => banner(explain(error)));
+    loadProgram().catch((error) => banner(explain(error)));
+    loadWebinarSound().catch((error) => banner(explain(error)));
+    loadKurs().catch((error) => banner(explain(error)));
   }
-  if (name === "knowledge") loadKnowledge();
-  if (name === "skills") loadSkills();
-  if (name === "development") loadDevelopment();
+  if (currentPage === "knowledge") loadKnowledge().catch((error) => banner(explain(error)));
+  if (currentPage === "skills") loadSkills().catch((error) => banner(explain(error)));
+  if (currentPage === "development") loadDevelopment().catch((error) => banner(explain(error)));
+  paintStepBar();
 }
 
 document.addEventListener("click", (event) => {
@@ -52,6 +56,24 @@ document.getElementById("theme").onclick = () => {
 };
 applyTheme(document.body.classList.contains("dark") ? "dark" : "light");
 
+function explain(error) {
+  if (error && error.offline) return error.message;
+  if (error && error.message && error.message !== "Failed to fetch") return error.message;
+  return "Нет связи с Учеником на этом компьютере. Повтори, когда окно снова открыто.";
+}
+
+function banner(text) {
+  const node = document.getElementById("screen-error");
+  if (!node) return;
+  if (!text) {
+    node.hidden = true;
+    node.textContent = "";
+    return;
+  }
+  node.hidden = false;
+  node.textContent = text;
+}
+
 async function api(path, options) {
   const opts = Object.assign({}, options || {});
   const headers = new Headers(opts.headers || {});
@@ -65,16 +87,28 @@ async function api(path, options) {
   }
   if (opts.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
   opts.headers = headers;
-  const response = await fetch(path, opts);
-  const data = await response.json();
+  let response;
+  try {
+    response = await fetch(path, opts);
+  } catch (error) {
+    const wrapped = new Error("Нет связи с Учеником на этом компьютере. Повтори, когда окно снова открыто.");
+    wrapped.offline = true;
+    throw wrapped;
+  }
+  let data = {};
+  try {
+    data = await response.json();
+  } catch (error) {
+    data = {};
+  }
   if (!response.ok) {
     const detail = typeof data.error === "string"
       ? data.error
-      : (data.error && data.error.detail) || data.summary || "Ошибка";
-    const error = new Error(detail);
-    error.payload = data;
-    error.code = data.error && data.error.code;
-    throw error;
+      : (data.error && data.error.detail) || data.summary || "Не вышло. Можно вернуться и повторить.";
+    const failure = new Error(detail);
+    failure.payload = data;
+    failure.code = data.error && data.error.code;
+    throw failure;
   }
   return data;
 }
@@ -264,8 +298,8 @@ async function loadContinue() {
   const done = data.tasks.find((task) => task.status === "completed");
   const box = document.getElementById("continue-box");
   if (!done) return;
-  box.innerHTML = `<div class="grow"><h3>${escapeHtml(done.summary)}</h3><small>${escapeHtml(formatWhen(done.updated_utc))}</small></div><button class="btn" type="button" id="open-knowledge">Открыть знания</button>`;
-  document.getElementById("open-knowledge").onclick = () => show("knowledge");
+  box.innerHTML = `<div class="grow"><h3>${escapeHtml(done.summary)}</h3><small>${escapeHtml(formatWhen(done.updated_utc))}</small></div><button class="btn" type="button" id="open-knowledge">Продолжить</button>`;
+  document.getElementById("open-knowledge").onclick = () => show("learning");
 }
 
 async function loadSettings() {
@@ -560,24 +594,21 @@ async function capture(body) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
-    box.textContent = result.summary || result.note || "";
+    if (box) box.textContent = result.summary || result.note || "";
     loadDocuments();
+    return result;
   } catch (error) {
-    box.textContent = error.message;
+    if (box) box.textContent = explain(error);
+    throw error;
   }
 }
 
 const captureOnce = document.getElementById("capture-once");
-if (captureOnce) captureOnce.onclick = () => capture({});
+if (captureOnce) captureOnce.onclick = () => capture({}).catch(() => {});
 const captureStart = document.getElementById("capture-start");
-if (captureStart) captureStart.onclick = () => capture({ start: true });
+if (captureStart) captureStart.onclick = () => capture({ start: true }).catch(() => {});
 const captureStop = document.getElementById("capture-stop");
-if (captureStop) captureStop.onclick = () => capture({ stop: true });
-document.getElementById("float-once").onclick = () => capture({});
-document.getElementById("float-stop").onclick = () => {
-  document.getElementById("lesson-float").hidden = true;
-  capture({ stop: true });
-};
+if (captureStop) captureStop.onclick = () => capture({ stop: true }).catch(() => {});
 
 let telegramPlanVersion = 0;
 
@@ -658,7 +689,7 @@ async function loadDocuments() {
   const all = data.documents || [];
   const noteItems = all.filter((item) => String(item.source || "").startsWith("заметка"));
   if (lessons && all.length) lessons.innerHTML = all.map(documentCard).join("");
-  if (notes) {
+  if (notes && currentPage !== "notes") {
     notes.innerHTML = noteItems.length ? noteItems.map(documentCard).join("") : `<p class="muted">Заметок ещё нет.</p>`;
   }
 }
@@ -827,7 +858,7 @@ function articleDetail(item) {
     item.levels.proposal ? `Проект: ${item.levels.proposal.title}` : "Проекта по этой записи нет",
   ];
   const revision = item.revision_body
-    ? `<div class="note section"><small>Ваше уточнение, версия ${item.revision_version}</small><p class="plain">${escapeHtml(item.revision_body)}</p></div>`
+    ? `<div class="note section"><small>Твоё уточнение, версия ${item.revision_version}</small><p class="plain">${escapeHtml(item.revision_body)}</p></div>`
     : "";
   return `
     <button class="btn" type="button" id="knowledge-back">Назад</button>
@@ -1216,12 +1247,12 @@ function proposalDetail(item) {
         <pre class="plain">${escapeHtml(item.diff)}</pre>
         ${actions}
         <div id="discuss-box" hidden>
-          <textarea class="field full" id="discuss-text" rows="3" placeholder="Ваша реплика"></textarea>
+          <textarea class="field full" id="discuss-text" rows="3" placeholder="Твоя реплика"></textarea>
           <div class="row">
             <button class="btn" type="button" id="discuss-send">Сохранить реплику</button>
             <button class="btn" type="button" id="discuss-model">Спросить модель</button>
           </div>
-          <small>Модель вызывается только по второй кнопке и только если в настройках есть ваш ключ. Проект от этого не применяется.</small>
+          <small>Модель вызывается только по второй кнопке и только если в настройках есть твой ключ. Проект от этого не применяется.</small>
         </div>
         <div class="section"><h3>Обсуждение</h3>${messages}</div>
       </div>
@@ -1680,38 +1711,55 @@ async function loadTurns() {
   if (data.pending) showFix(data.pending);
 }
 
-document.getElementById("do-now").onclick = () => {
-  if (!localStorage.getItem("uchenik-ready")) {
-    document.getElementById("wizard").hidden = false;
-    return;
-  }
-  show("learning");
-};
-
 let wizardNumber = 1;
+const wizardTitles = ["", "Знакомство с Учеником", "Свой ключ", "Разрешения", "Как отвечать", "Необязательные программы", "Можно начинать"];
 
-function paintWizardBar() {
-  const button = document.getElementById("wizard-go");
-  if (!button) return;
-  if (wizardNumber === 4) {
-    button.textContent = "Готово";
-    button.classList.add("primary");
+function placeWhere() {
+  const section = document.getElementById(currentPage);
+  const title = section && [...section.querySelectorAll("h1")].find((node) => !node.closest("[hidden]"));
+  const where = document.getElementById("where");
+  if (where) where.textContent = title ? title.textContent : "Главная";
+}
+
+function wizardOpen() {
+  const wizard = document.getElementById("wizard");
+  return Boolean(wizard && !wizard.hidden);
+}
+
+function paintStepBar() {
+  const back = document.getElementById("wizard-back");
+  const next = document.getElementById("wizard-go");
+  const skip = document.getElementById("wizard-skip");
+  if (!back || !next || !skip) return;
+  if (wizardOpen()) {
+    skip.hidden = wizardNumber !== 5;
+    back.disabled = wizardNumber <= 1;
+    next.disabled = false;
+    next.textContent = wizardNumber === 6 ? "Начать" : "Дальше";
     return;
   }
-  button.textContent = "Дальше";
-  button.classList.toggle("primary", wizardNumber !== 2 || wizardLinked);
+  skip.hidden = true;
+  const index = trail.indexOf(currentPage);
+  back.disabled = index === 0;
+  next.disabled = false;
+  next.textContent = index >= trail.length - 1 ? "На главную" : "Дальше";
 }
 
 function wizardStep(number) {
   wizardNumber = number;
-  document.getElementById("wizard-title").textContent = "Шаг " + number + " из 4";
-  for (let step = 1; step <= 4; step += 1) {
+  document.getElementById("wizard-kicker").textContent = "ШАГ " + number + " ИЗ 6";
+  document.getElementById("wizard-title").textContent = wizardTitles[number];
+  document.querySelectorAll("#wizard-steps span").forEach((span, index) => {
+    span.classList.toggle("on", index < number);
+  });
+  for (let step = 1; step <= 6; step += 1) {
     document.getElementById("wizard-" + step).hidden = step !== number;
   }
   document.getElementById("wizard").hidden = false;
   document.getElementById("home-after").hidden = true;
-  paintWizardBar();
-  if (number === 2) loadConnect().catch(() => {});
+  placeWhere();
+  paintStepBar();
+  if (number === 5) loadConnect().catch(() => {});
 }
 
 function paintHome() {
@@ -1719,42 +1767,137 @@ function paintHome() {
   document.getElementById("wizard").hidden = ready;
   document.getElementById("home-after").hidden = !ready;
   if (!ready) wizardStep(1);
+  else {
+    placeWhere();
+    paintStepBar();
+  }
+}
+
+function finishWizard() {
+  localStorage.setItem("uchenik-ready", "1");
+  paintHome();
+  show("home");
 }
 
 document.getElementById("wizard-back").onclick = () => {
-  if (wizardNumber > 1) wizardStep(wizardNumber - 1);
+  if (wizardOpen()) {
+    if (wizardNumber > 1) wizardStep(wizardNumber - 1);
+    return;
+  }
+  if (currentPage === "connect" || currentPage === "telegram" || currentPage === "activity") {
+    show(currentPage === "activity" ? "home" : "settings");
+    return;
+  }
+  const index = trail.indexOf(currentPage);
+  if (index > 0) show(trail[index - 1]);
 };
 
 document.getElementById("wizard-go").onclick = () => {
-  if (wizardNumber === 1) {
-    const name = document.getElementById("wizard-name").value.trim();
-    if (!name) return;
-    localStorage.setItem("uchenik-name", name);
-    wizardStep(2);
+  if (wizardOpen()) {
+    if (wizardNumber === 1 && document.getElementById("wizard-device-status").dataset.ok !== "1") {
+      document.getElementById("wizard-device-status").textContent = "Сначала нажми «Проверить». Без ответа устройства дальше не иду.";
+      return;
+    }
+    if (wizardNumber === 6) {
+      finishWizard();
+      return;
+    }
+    wizardStep(wizardNumber + 1);
     return;
   }
-  if (wizardNumber === 2) {
-    wizardStep(3);
+  if (currentPage === "connect" || currentPage === "telegram") {
+    show("settings");
     return;
   }
-  if (wizardNumber === 3) {
-    wizardStep(4);
+  if (currentPage === "activity") {
+    show("home");
     return;
   }
-  localStorage.setItem("uchenik-ready", "1");
-  paintHome();
+  const index = trail.indexOf(currentPage);
+  if (index < 0 || index >= trail.length - 1) show("home");
+  else show(trail[index + 1]);
+};
+
+document.getElementById("wizard-skip").onclick = () => {
+  if (wizardOpen() && wizardNumber === 5) wizardStep(6);
+};
+
+document.getElementById("talk-now").onclick = () => {
+  if (currentPage !== "home" && currentPage !== "chat") show("chat");
+  const input = document.getElementById(currentPage === "chat" ? "chat-q" : "home-q");
+  if (!input) return;
+  input.scrollIntoView({ block: "center" });
+  input.focus();
+};
+
+document.getElementById("wizard-device").onclick = async () => {
+  const box = document.getElementById("wizard-device-status");
+  box.textContent = "Проверяю устройство…";
+  delete box.dataset.ok;
+  try {
+    const health = await api("/health");
+    const mic = navigator.mediaDevices ? "Микрофон в окне можно спросить на шаге разрешений." : "Микрофон в этом окне не виден.";
+    box.textContent = "Устройство отвечает: " + (health.name || "Ученик") + ", версия " + (health.version || "неизвестна") + ". " + mic;
+    box.dataset.ok = "1";
+  } catch (error) {
+    box.textContent = explain(error);
+  }
 };
 
 document.getElementById("wizard-save-key").onclick = async () => {
-  const key = document.getElementById("wizard-key").value;
-  document.getElementById("wizard-key").value = "";
-  if (!key) return;
-  await api("/v1/settings", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ api_key: key }),
-  });
+  const input = document.getElementById("wizard-key");
+  const box = document.getElementById("wizard-key-status");
+  const key = input.value;
+  if (!key) {
+    box.textContent = "Ключ пустой. Можно идти дальше: тогда ищу только по твоим материалам.";
+    return;
+  }
+  try {
+    await api("/v1/settings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ api_key: key }),
+    });
+    input.value = "";
+    box.textContent = "Ключ сохранён на этом компьютере.";
+  } catch (error) {
+    box.textContent = explain(error) + " Ключ остался в поле.";
+  }
 };
+
+document.getElementById("wizard-mic").onclick = async () => {
+  const box = document.getElementById("wizard-permission-status");
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    box.textContent = "Это окно не умеет спросить микрофон. Учиться текстом можно.";
+    return;
+  }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    stream.getTracks().forEach((track) => track.stop());
+    box.textContent = "Микрофон разрешён. Кадр урока программа снимет, когда начнётся занятие.";
+  } catch (error) {
+    box.textContent = "Микрофон не разрешён. Можно учиться текстом. Разреши его в системе и нажми ещё раз.";
+  }
+};
+
+async function chooseWizardMode(mode) {
+  const box = document.getElementById("wizard-mode-status");
+  const body = mode === "quiet"
+    ? { quiet: true }
+    : mode === "voice"
+      ? { quiet: false, tts_enabled: true, mic_enabled: true }
+      : { quiet: false, tts_enabled: false };
+  try {
+    await patchVoice(body);
+    box.textContent = mode === "quiet" ? "Тихий режим: пишу, вслух не говорю." : mode === "voice" ? "Буду отвечать голосом." : "Только текст.";
+  } catch (error) {
+    box.textContent = explain(error);
+  }
+}
+
+document.getElementById("wizard-mode-text").onclick = () => chooseWizardMode("text");
+document.getElementById("wizard-mode-voice").onclick = () => chooseWizardMode("voice");
+document.getElementById("wizard-mode-quiet").onclick = () => chooseWizardMode("quiet");
 
 document.getElementById("wizard-telegram").onclick = async () => {
   const box = document.getElementById("wizard-telegram-status");
@@ -1766,7 +1909,165 @@ document.getElementById("wizard-telegram").onclick = async () => {
     });
     box.textContent = result.summary || result.note || "Telegram подключён.";
   } catch (error) {
-    box.textContent = error.message;
+    box.textContent = explain(error);
+  }
+};
+
+document.getElementById("start-together").onclick = () => {
+  show("learning");
+  document.getElementById("webinar-start").click();
+};
+
+let openNote = null;
+
+async function loadNotes() {
+  const list = document.getElementById("note-list");
+  const statusBox = document.getElementById("note-status");
+  document.getElementById("note-list-wrap").hidden = false;
+  document.getElementById("note-detail").hidden = true;
+  statusBox.textContent = "Загружаю заметки…";
+  const query = document.getElementById("note-query").value.trim();
+  const data = await api("/v1/knowledge?kind=note&q=" + encodeURIComponent(query));
+  const articles = (data.data && data.data.articles) || [];
+  statusBox.textContent = articles.length ? "" : "Заметок ещё нет. Напиши мысль и нажми «Сохранить заметку».";
+  list.innerHTML = articles.map((item) => `
+    <article class="item">
+      <div class="grow"><h3>${escapeHtml(item.title)}</h3><small>${escapeHtml(item.source_label || "Твоя заметка")} · редакция ${escapeHtml(item.version)}</small><p>${escapeHtml(item.lead || "")}</p></div>
+      <button class="btn" type="button" data-note="${escapeHtml(item.id)}">Открыть</button>
+    </article>`).join("");
+  list.querySelectorAll("[data-note]").forEach((button) => {
+    button.onclick = () => openNoteCard(button.dataset.note).catch((error) => {
+      statusBox.textContent = explain(error);
+    });
+  });
+}
+
+document.getElementById("note-search").onsubmit = (event) => {
+  event.preventDefault();
+  loadNotes().catch((error) => {
+    document.getElementById("note-status").textContent = explain(error);
+  });
+};
+
+document.getElementById("note-form").onsubmit = async (event) => {
+  event.preventDefault();
+  const input = document.getElementById("note-text");
+  const box = document.getElementById("note-status");
+  const text = input.value.trim();
+  if (!text) {
+    box.textContent = "Напиши мысль, потом сохрани.";
+    return;
+  }
+  box.textContent = "Сохраняю…";
+  try {
+    const result = await api("/v1/imports", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ files: [{ name: "заметка.txt", text }] }),
+    });
+    if (!result.saved) {
+      box.textContent = result.summary || "Заметка не сохранилась. Текст остался в поле.";
+      return;
+    }
+    input.value = "";
+    box.textContent = result.summary || "Заметка сохранена.";
+    await loadNotes();
+  } catch (error) {
+    box.textContent = explain(error) + " Текст остался в поле.";
+  }
+};
+
+async function fillNoteBind(currentId) {
+  const select = document.getElementById("note-bind");
+  select.innerHTML = `<option value="">Не привязывать</option>`;
+  const data = await api("/v1/knowledge?limit=20");
+  const articles = (data.data && data.data.articles) || [];
+  articles.filter((item) => item.id !== currentId).forEach((item) => {
+    const option = document.createElement("option");
+    option.value = item.id;
+    option.textContent = item.title || "Запись";
+    select.appendChild(option);
+  });
+}
+
+async function openNoteCard(id) {
+  const data = await api("/v1/knowledge/" + encodeURIComponent(id));
+  const item = data.data || {};
+  openNote = item;
+  document.getElementById("note-list-wrap").hidden = true;
+  document.getElementById("note-detail").hidden = false;
+  document.getElementById("note-detail-title").textContent = item.title || "Заметка";
+  const links = (item.links || []).map((link) => link.title).filter(Boolean);
+  document.getElementById("note-detail-source").textContent = (item.source_label || "Твоя заметка") + (links.length ? ". Привязано: " + links.join(", ") : ".");
+  document.getElementById("note-edit").value = item.body || "";
+  document.getElementById("note-detail-status").textContent = "";
+  await fillNoteBind(item.id);
+}
+
+document.getElementById("note-close").onclick = () => {
+  loadNotes().catch((error) => banner(explain(error)));
+};
+
+document.getElementById("note-edit-form").onsubmit = async (event) => {
+  event.preventDefault();
+  const box = document.getElementById("note-detail-status");
+  if (!openNote) return;
+  const body = document.getElementById("note-edit").value;
+  const ref = document.getElementById("note-bind").value;
+  const payload = { expected_version: openNote.current_version || openNote.version, body };
+  if (ref) payload.source_refs = [ref];
+  box.textContent = "Сохраняю…";
+  try {
+    const result = await api("/v1/knowledge/" + encodeURIComponent(openNote.id) + "/revisions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Idempotency-Key": newKey() },
+      body: JSON.stringify(payload),
+    });
+    openNote = result.data || openNote;
+    box.textContent = result.summary || "Сохранено.";
+  } catch (error) {
+    box.textContent = explain(error) + " Текст остался в поле.";
+  }
+};
+
+document.getElementById("note-delete").onclick = async () => {
+  const box = document.getElementById("note-detail-status");
+  if (!openNote) return;
+  const version = openNote.current_version || openNote.version;
+  try {
+    await api("/v1/knowledge/" + encodeURIComponent(openNote.id) + "/delete", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Idempotency-Key": newKey() },
+      body: JSON.stringify({ expected_version: version }),
+    });
+    box.textContent = "Удаление не попросило подтверждение. Ничего не стёр.";
+  } catch (error) {
+    const nonce = error.payload && error.payload.data && error.payload.data.confirmation;
+    const title = (error.payload && error.payload.data && error.payload.data.title) || openNote.title || "заметка";
+    if (!nonce) {
+      box.textContent = explain(error);
+      return;
+    }
+    box.textContent = explain(error) + " ";
+    const yes = document.createElement("button");
+    yes.className = "btn";
+    yes.type = "button";
+    yes.textContent = "Удалить «" + title + "»";
+    yes.onclick = async () => {
+      try {
+        const result = await api("/v1/knowledge/" + encodeURIComponent(openNote.id) + "/delete", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "Idempotency-Key": newKey() },
+          body: JSON.stringify({ expected_version: version, confirmation: nonce }),
+        });
+        box.textContent = result.summary || "Заметка скрыта. Исходный материал на месте.";
+        openNote = null;
+        await loadNotes();
+      } catch (failure) {
+        box.textContent = explain(failure);
+      }
+    };
+    box.appendChild(yes);
   }
 };
 
@@ -1860,21 +2161,26 @@ document.getElementById("add-agent").onclick = async () => {
 };
 
 document.getElementById("webinar-start").onclick = async () => {
-  document.getElementById("lesson-float").hidden = true;
-  capture({ start: true });
+  const statusBox = document.getElementById("webinar-status");
+  statusBox.textContent = "Открываю окно «Учимся вместе». Кадр пока весь экран: отдельное окно ядро ещё не предлагает.";
   try {
+    await capture({ start: true });
     const data = await api("/v1/webinar", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ start: true }),
     });
     document.getElementById("webinar-sound").textContent = data.label || "";
-    document.getElementById("webinar-status").textContent = "Окно «Учимся вместе» открыто. " + (data.label || "");
     const tauri = window.__TAURI__;
-    if (tauri && tauri.core) await tauri.core.invoke("open_float");
+    if (tauri && tauri.core) {
+      await tauri.core.invoke("open_float");
+      statusBox.textContent = "Окно «Учимся вместе» открыто. " + (data.label || "") + " Поверх всех окон не включаю, пока это не проверено на Windows и Mac.";
+    } else {
+      statusBox.textContent = "Занятие начато. " + (data.label || "") + " Отдельное окно открывается в программе Ученик, не как блок на этой странице.";
+    }
     if (data.source === "mic") startWebinarMic();
   } catch (error) {
-    document.getElementById("webinar-status").textContent = error.message;
+    statusBox.textContent = explain(error);
   }
 };
 
@@ -1973,19 +2279,18 @@ document.getElementById("webinar-ask").onclick = async () => {
 
 document.getElementById("webinar-stop").onclick = async () => {
   await stopWebinarMic();
-  await capture({ stop: true });
   const box = document.getElementById("webinar-status");
   try {
+    await capture({ stop: true });
     const result = await api("/v1/webinar", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ text: "" }),
     });
-    box.textContent = result.summary || "Конспект сохранён.";
+    box.textContent = result.summary || "Занятие остановлено.";
   } catch (error) {
-    box.textContent = error.message;
+    box.textContent = explain(error);
   }
-  document.getElementById("lesson-float").hidden = true;
 };
 
 let kursTimer = 0;
@@ -2122,10 +2427,82 @@ if (mindCheck) {
 const params = new URLSearchParams(location.search);
 const asked = params.get("theme");
 if (asked === "dark" || asked === "light") applyTheme(asked);
-if (params.get("ready") === "1") localStorage.setItem("uchenik-ready", "1");
+if (params.get("wizard")) localStorage.removeItem("uchenik-ready");
+if (params.get("ready") === "1" && !params.get("wizard")) localStorage.setItem("uchenik-ready", "1");
 const initial = params.get("page");
 show(pages.includes(initial) ? initial : "home");
 paintHome();
 const wizardAsked = params.get("wizard");
-if (wizardAsked === "2" || wizardAsked === "3" || wizardAsked === "4") wizardStep(Number(wizardAsked));
+if (wizardAsked && /^[1-6]$/.test(wizardAsked)) wizardStep(Number(wizardAsked));
 loadContinue().catch((error) => status(error.message));
+
+function viewBottom() {
+  const bar = document.getElementById("wizard-bar");
+  return bar ? bar.getBoundingClientRect().top : window.innerHeight;
+}
+
+function cutByBar(id) {
+  const node = document.getElementById(id);
+  if (!node || node.closest("[hidden]")) return false;
+  const box = node.getBoundingClientRect();
+  const limit = viewBottom();
+  return box.height > 0 && box.top < limit && box.bottom > limit + 1;
+}
+
+function boxInside(id) {
+  const node = document.getElementById(id);
+  if (!node || node.closest("[hidden]")) return false;
+  const box = node.getBoundingClientRect();
+  return box.height > 0 && box.top >= 0 && box.bottom <= viewBottom() - 2;
+}
+
+async function paintVersion() {
+  const node = document.getElementById("app-version");
+  if (!node) return;
+  try {
+    const health = await api("/health");
+    node.textContent = health.version || "";
+  } catch (error) {
+    node.textContent = "";
+  }
+}
+
+paintVersion().then(() => {
+  if (params.get("probe") !== "layout") return;
+  const bar = document.getElementById("wizard-bar");
+  const barBox = bar ? bar.getBoundingClientRect() : null;
+  const composer = document.getElementById("home-composer");
+  const composerBox = composer && !composer.closest("[hidden]") ? composer.getBoundingClientRect() : null;
+  const limit = viewBottom();
+  const node = document.createElement("pre");
+  node.id = "layout-probe";
+  node.hidden = true;
+  node.textContent = JSON.stringify({
+    overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
+    scrollWidth: document.documentElement.scrollWidth,
+    clientWidth: document.documentElement.clientWidth,
+    innerWidth: window.innerWidth,
+    innerHeight: window.innerHeight,
+    barVisible: Boolean(barBox && barBox.height > 0 && barBox.top < window.innerHeight && barBox.bottom <= window.innerHeight + 1),
+    composerVisible: Boolean(composerBox && composerBox.height >= 36 && composerBox.top >= 0 && composerBox.bottom <= limit - 2),
+    composerCut: Boolean(composerBox && composerBox.top < limit && composerBox.bottom > limit + 1),
+    hero: Boolean(document.querySelector("#home-after h1") && document.querySelector("#home-after h1").textContent.indexOf("Чему сегодня учимся") >= 0),
+    where: (document.getElementById("where") || {}).textContent || "",
+    wizard: wizardOpen(),
+    nav: [...document.querySelectorAll("nav a")].map((link) => link.textContent.trim()),
+    lessonFloat: Boolean(document.getElementById("lesson-float")),
+    startVisible: boxInside("start-together"),
+    chooseVisible: boxInside("pick-files"),
+    assignVisible: boxInside("import-folder"),
+    chooseCut: cutByBar("pick-files"),
+    assignCut: cutByBar("import-folder"),
+    talkVisible: Boolean((() => {
+      const button = document.getElementById("talk-now");
+      if (!button) return false;
+      const box = button.getBoundingClientRect();
+      return box.height > 0 && box.top >= 0 && box.bottom <= window.innerHeight + 1;
+    })()),
+    version: (document.getElementById("app-version") || {}).textContent || "",
+  });
+  document.body.appendChild(node);
+});

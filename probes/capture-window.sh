@@ -152,6 +152,10 @@ shot_page telegram app-telegram.png
 shot_page settings app-settings.png
 shot_page activity app-activity.png
 shot_page ready app-home-ready.png
+shot_page float app-float.png
+shot_page wizard app-wizard.png
+shot_page home-dark app-home-dark.png
+shot_page home-1024 app-home-1024.png
 shot_page shtirlits app-shtirlits.png
 python3 probes/check-actions.py
 CORE=$(find "${APP}" -type f -name 'uchenik-core*' | awk 'NR==1 { print; exit }')

@@ -102,7 +102,7 @@ class KnowledgeTests(unittest.TestCase):
         import_files(db, [{"name": "заметка.txt", "text": "Пока некуда применить, но эту мысль я хочу сохранить отдельно от курса."}])
         notes = list_articles(db, "", "note", "", 10, None)["articles"]
         self.assertEqual(len(notes), 1)
-        self.assertEqual(notes[0]["source_label"], "Ваша заметка")
+        self.assertEqual(notes[0]["source_label"], "Твоя заметка")
         self.assertIn("ваша пометка", notes[0]["significance_labels"])
         self.assertIn("пока без применения", notes[0]["significance_labels"])
         db.close()

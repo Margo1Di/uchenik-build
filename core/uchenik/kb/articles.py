@@ -190,6 +190,7 @@ def revise(db, public_id: str, payload: dict, key: str) -> dict:
             (version, lead, stamp, row["id"]),
         )
         _reindex(db, row["public_id"], row["title"], lead, row["kind"], row["source_label"])
+        _bind_sources(db, row, payload)
         fresh = read_article(db, public_id, version)
         return ok_body(
             "Уточнение сохранено отдельно. Текст материала не заменён.",
@@ -258,7 +259,7 @@ def search_view(db, query: str, kind: str = "", origin: str = "", limit: int = 2
 
 def _index_document(db, row) -> list[dict]:
     origin = "note" if str(row["source"]).startswith("заметка") else "material"
-    source_label = "Ваша заметка" if origin == "note" else _source_label(row["title"], row["body"])
+    source_label = "Твоя заметка" if origin == "note" else _source_label(row["title"], row["body"])
     blocks = _blocks(row["body"] or "")
     created = []
     for block in blocks:
@@ -619,6 +620,24 @@ def _card(row) -> dict:
         "version": row["version"],
         "lead": row["lead"],
     }
+
+
+def _bind_sources(db, row, payload: dict) -> None:
+    if "source_refs" not in payload or payload.get("source_refs") in (None, []):
+        return
+    refs = payload.get("source_refs")
+    if not isinstance(refs, list) or not refs or len(refs) > 20:
+        raise KbError(400, "VALIDATION_REQUIRED", "Привязка должна быть списком записей.", "Выберите запись из списка.")
+    for ref in refs:
+        if not isinstance(ref, str) or not ref.strip():
+            raise KbError(400, "VALIDATION_REQUIRED", "Не понял, к чему привязать.", "Выберите запись из списка.")
+        other = _active(db, ref.strip())
+        if other["id"] == row["id"]:
+            raise KbError(400, "VALIDATION_REQUIRED", "Заметку нельзя привязать к самой себе.", "Выберите другую запись.")
+        db.execute(
+            "INSERT OR IGNORE INTO kb_links(from_id, to_id, kind, reason) VALUES (?,?,?,?)",
+            (row["id"], other["id"], "related", "привязка заметки"),
+        )
 
 
 def _active(db, public_id: str):
