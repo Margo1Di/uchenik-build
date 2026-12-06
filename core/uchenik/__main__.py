@@ -53,6 +53,30 @@ def measure() -> int:
     return 0 if report["ok"] else 1
 
 
+def profile() -> int:
+    """Замер покоя ядра против порогов комплекта. Числа пишем как есть, платных вызовов нет."""
+    started = time.perf_counter()
+    from uchenik.store import connect
+
+    db = connect()
+    db.execute("select 1").fetchone()
+    db.close()
+    elapsed = time.perf_counter() - started
+    rss = _rss_mib()
+    report = {
+        "idle_rss_mib": None if rss is None else round(rss, 2),
+        "startup_seconds": round(elapsed, 3),
+        "goal_idle_rss_mib": 450,
+        "goal_active_rss_mib": 1800,
+        "goal_startup_seconds": 10,
+        "cpu_note": "Доля CPU всего занятия измеряется на Windows и Mac в сборке, не одним ядром.",
+        "paid_calls": 0,
+    }
+    report["ok"] = (rss is None or rss <= 450) and elapsed <= 10
+    print(json.dumps(report, ensure_ascii=False))
+    return 0 if report["ok"] else 1
+
+
 def _bundle_check(out_path: str) -> int:
     report = {"shtirlits": False, "sherpa": False, "browser": False, "mcp": False, "audio": True}
     try:
@@ -119,6 +143,8 @@ def main() -> None:
         return
     if args == ["--measure"]:
         raise SystemExit(measure())
+    if args == ["--profile"]:
+        raise SystemExit(profile())
     if args == ["voice-fetch"]:
         from uchenik.voice.audio import VoiceError
         from uchenik.voice.model import ensure_model

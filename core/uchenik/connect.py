@@ -108,16 +108,34 @@ def core_launch() -> dict:
     return {"command": sys.executable, "args": ["-m", "uchenik", "mcp"], "env": {"PYTHONPATH": root, "PYTHONUNBUFFERED": "1"}}
 
 
+def listening_port() -> int:
+    from uchenik.lifecycle import read_instance
+
+    port = read_instance().get("port")
+    if isinstance(port, int) and 1 <= port <= 65535:
+        return port
+    raw = os.environ.get("UCHENIK_PORT", "").strip()
+    if raw.isdigit() and 1 <= int(raw) <= 65535:
+        return int(raw)
+    return 8765
+
+
 def snippet() -> dict:
     launch = core_launch()
     stdio = {"mcpServers": {"uchenik": {"command": launch["command"], "args": launch["args"]}}}
     if launch["env"]:
         stdio["mcpServers"]["uchenik"]["env"] = launch["env"]
-    http = {"mcpServers": {"uchenik": {"url": "http://127.0.0.1:8765/mcp"}}}
+    port = listening_port()
+    http = {"mcpServers": {"uchenik": {"url": f"http://127.0.0.1:{port}/mcp"}}}
     return {
         "stdio": json.dumps(stdio, ensure_ascii=False, indent=2),
         "http": json.dumps(http, ensure_ascii=False, indent=2),
-        "note": SNIPPET_NOTE,
+        "note": (
+            SNIPPET_NOTE
+            + f" Порт ядра сейчас {port}, он записан в instance.json. "
+            + "Адрес HTTP без секрета получает отказ. Нужен заголовок Authorization: Bearer. "
+            + "Сам секрет в этот текст не вставляется. Программам подходит запуск stdio."
+        ),
     }
 
 

@@ -69,17 +69,32 @@ class UpdateSourceTests(unittest.TestCase):
         self.assertEqual(self.calls[0][0][1:5], ["release", "list", "--repo", UPDATE_REPOSITORY])
 
     def _signed_installer(self):
-        from cryptography.hazmat.primitives import serialization
+        import base64
+        import hashlib
+
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
         private = Ed25519PrivateKey.generate()
-        public = private.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
-        use_public_key(public)
+        public = private.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+        key_id = b"testkey!"
         name = "Uchenik_0.2.0_windows-setup.exe"
         payload = b"installer"
-        digest = __import__("hashlib").sha256(payload).hexdigest()
-        line = checksum_line(digest, name)
-        return name, payload, line.decode(), private.sign(line)
+        sums = checksum_line(hashlib.sha256(payload).hexdigest(), name)
+        signature = private.sign(hashlib.blake2b(sums).digest())
+        comment = "uchenik"
+        comment_sig = private.sign(signature + comment.encode())
+        public_text = "untrusted comment: minisign public key test\n" + base64.b64encode(b"Ed" + key_id + public).decode() + "\n"
+        signature_text = "\n".join(
+            [
+                "untrusted comment: signature from minisign secret key",
+                base64.b64encode(b"ED" + key_id + signature).decode(),
+                "trusted comment: " + comment,
+                base64.b64encode(comment_sig).decode(),
+            ]
+        ) + "\n"
+        use_public_key(public_text)
+        return name, payload, sums.decode(), signature_text.encode()
 
     def test_newer_release_can_be_downloaded_without_launching_it(self):
         listed = [{"tagName": "uchenik-0.2.0", "isDraft": False}, {"tagName": "uchenik-0.1.5", "isDraft": True}]
@@ -156,11 +171,13 @@ class UpdateSourceTests(unittest.TestCase):
         env["WINDOWS_CERTIFICATE"] = "super-secret-certificate"
         env["WINDOWS_CERTIFICATE_PASSWORD"] = "super-secret-password"
         env["TAURI_SIGNING_PRIVATE_KEY"] = "super-secret-minisign"
+        env["UPDATE_SIGNING_KEY"] = "super-secret-update-key"
         done = subprocess.run([sys.executable, str(script)], capture_output=True, text=True, env=env, check=True)
         self.assertNotIn("super-secret", done.stdout)
         data = json.loads(done.stdout)
         self.assertTrue(data["windows_signing_ready"])
         self.assertTrue(data["updater_ready"])
+        self.assertTrue(data["update_signing_ready"])
         self.assertFalse(data["purchased"])
         self.assertFalse(data["macos_signing_ready"])
 

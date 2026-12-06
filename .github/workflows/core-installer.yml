@@ -79,9 +79,11 @@ jobs:
           python -m pip install --disable-pip-version-check -r core/requirements.txt
           python -m unittest discover -s core/tests -p 'test_*.py'
           python -m uchenik --measure > measure-source.json
+          python -m uchenik --profile > resource-profile.json
         env:
           PYTHONPATH: core
           UCHENIK_SKIP_LIVE_BROWSER: "1"
+          UCHENIK_VAULT: memory
       - name: Practice sandbox keeps the secret and the network out
         shell: bash
         run: python -m unittest core.tests.test_isolation -v
@@ -119,9 +121,11 @@ jobs:
           python -m pip install --disable-pip-version-check -r core/requirements.txt pyinstaller==6.16.0
           python -m unittest discover -s core/tests -p 'test_*.py'
           python -m uchenik --measure > measure-source.json
+          python -m uchenik --profile > resource-profile.json
         env:
           PYTHONPATH: core
           UCHENIK_SKIP_LIVE_BROWSER: "1"
+          UCHENIK_VAULT: memory
       - name: Practice sandbox keeps the secret and the network out
         shell: bash
         run: python -m unittest core.tests.test_isolation -v
@@ -258,9 +262,11 @@ jobs:
           python -m pip install --disable-pip-version-check -r core/requirements.txt
           python -m unittest discover -s core/tests -p 'test_*.py'
           python -m uchenik --measure > measure-source.json
+          python -m uchenik --profile > resource-profile.json
         env:
           PYTHONPATH: core
           UCHENIK_SKIP_LIVE_BROWSER: "1"
+          UCHENIK_VAULT: memory
       - name: Practice sandbox keeps the secret and the network out
         shell: bash
         run: python -m unittest core.tests.test_isolation -v
@@ -419,6 +425,38 @@ jobs:
           else
             cp src-tauri/target/release/bundle/dmg/*.dmg "dist-release/${name}"
           fi
+      - name: Sign checksums when UPDATE_SIGNING_KEY exists
+        shell: bash
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -n "${UPDATE_SIGNING_KEY:-}" ]; then
+            dest="$RUNNER_TEMP/minisign-bin"
+            mkdir -p "$dest"
+            case "$(uname -s)" in
+              Linux)
+                curl -fsSL -o "$RUNNER_TEMP/minisign.tgz" https://github.com/jedisct1/minisign/releases/download/0.12/minisign-0.12-linux.tar.gz
+                tar -xzf "$RUNNER_TEMP/minisign.tgz" -C "$RUNNER_TEMP"
+                if [ "$(uname -m)" = "aarch64" ]; then cp "$RUNNER_TEMP/minisign-linux/aarch64/minisign" "$dest/minisign"; else cp "$RUNNER_TEMP/minisign-linux/x86_64/minisign" "$dest/minisign"; fi
+                ;;
+              Darwin)
+                curl -fsSL -o "$RUNNER_TEMP/minisign.zip" https://github.com/jedisct1/minisign/releases/download/0.12/minisign-0.12-macos.zip
+                unzip -qo "$RUNNER_TEMP/minisign.zip" -d "$RUNNER_TEMP/minisign-mac"
+                found=$(find "$RUNNER_TEMP/minisign-mac" -type f -name minisign | head -1)
+                cp "$found" "$dest/minisign"
+                ;;
+              *)
+                curl -fsSL -o "$RUNNER_TEMP/minisign.zip" https://github.com/jedisct1/minisign/releases/download/0.12/minisign-0.12-win64.zip
+                unzip -qo "$RUNNER_TEMP/minisign.zip" -d "$RUNNER_TEMP/minisign-win"
+                found=$(find "$RUNNER_TEMP/minisign-win" -type f -name 'minisign.exe' | head -1)
+                cp "$found" "$dest/minisign.exe"
+                ;;
+            esac
+            chmod +x "$dest/minisign" "$dest/minisign.exe" 2>/dev/null || true
+            export PATH="$dest:$PATH"
+          fi
+          python3 probes/sign-checksums.py dist-release
       - name: Download the previous Windows installer
         if: matrix.os == 'windows-latest'
         shell: bash
@@ -475,6 +513,7 @@ jobs:
           path: |
             measure-source.json
             measure-frozen.json
+            resource-profile.json
             signing-status.json
             app-window.png
             app-connect.png

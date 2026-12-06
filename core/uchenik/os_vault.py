@@ -74,21 +74,27 @@ class OsKeyringVault:
 _vault: MemoryVault | OsKeyringVault | None = None
 
 
-def _under_test() -> bool:
-    return "unittest" in sys.modules
+def choose_backend(platform: str, frozen: bool, env: dict[str, str]) -> str:
+    """Память только по явному флагу и только у незамороженной программы.
+
+    Импорт unittest сам по себе ничего не переключает.
+    """
+    choice = (env.get("UCHENIK_VAULT") or "").strip()
+    if choice == "memory" and not frozen:
+        return "memory"
+    if platform in {"win32", "darwin"}:
+        return "os"
+    return "memory"
 
 
 def vault() -> MemoryVault | OsKeyringVault:
     global _vault
     if _vault is not None:
         return _vault
-    choice = __import__("os").environ.get("UCHENIK_VAULT", "").strip()
-    if choice == "memory" or (choice != "os" and _under_test()):
-        _vault = MemoryVault()
-    elif sys.platform in {"win32", "darwin"}:
-        _vault = OsKeyringVault()
-    else:
-        _vault = MemoryVault()
+    import os
+
+    kind = choose_backend(sys.platform, bool(getattr(sys, "frozen", False)), dict(os.environ))
+    _vault = MemoryVault() if kind == "memory" else OsKeyringVault()
     return _vault
 
 

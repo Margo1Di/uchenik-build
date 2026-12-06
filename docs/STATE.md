@@ -26,6 +26,19 @@
 
 Живая приёмка (LIVE_PASS) по этой зоне не ставилась: нет окна Windows, нет связки ключей macOS и нет независимой проверяющей.
 
+## Доработка fix/core-state-2
+
+| ID | Статус | Доказательство |
+|---|---|---|
+| Хранилище | SYNTHETIC_PASS | Память только при `UCHENIK_VAULT=memory` и не в frozen. `test_core_state2.py` |
+| T13 | SYNTHETIC_PASS | Открытый ключ minisign в `core/uchenik/update_public.key`. Секрет сборки `UPDATE_SIGNING_KEY`. Приватный ключ не в репозитории |
+| Сниппет | SYNTHETIC_PASS | HTTP берёт порт из `instance.json` и говорит про заголовок `Authorization: Bearer`. Секрет в текст не входит |
+| UC13, A15 | SYNTHETIC_PASS | Повтор аренды и контрольная точка без второго эффекта, пропуск захвата |
+| UC23, A23, T10, UC25, UC28 | SYNTHETIC_PASS | Уже закрыто #8, карта `docs/requirements-map.md` |
+| F2 | SYNTHETIC_PASS | `docs/contracts/states.md` |
+| T14 | SYNTHETIC_PASS | Автозапуск выключается, по умолчанию выключен |
+| G7 | SYNTHETIC_PASS | `--profile` и тот же замер в CI на Windows и Mac |
+
 # Состояние приёмки
 
 Живых приёмок (LIVE_PASS) в этой зоне нет: ноутбука владелицы здесь нет, платные вызовы моделей запрещены.
