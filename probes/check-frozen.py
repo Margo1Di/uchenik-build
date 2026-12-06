@@ -19,7 +19,7 @@ def run(exe: str, args: list[str], home: Path, timeout: int = 180) -> int:
 
 def main() -> int:
     exe, home_text, wav_text = sys.argv[1:]
-    home = Path(home_text)
+    home = Path(home_text) / "Профиль-Ученика"
     home.mkdir(parents=True, exist_ok=True)
     tdata = home / "tdata"
     tdata.mkdir(exist_ok=True)

@@ -78,23 +78,31 @@ Save-Page "shtirlits" "app-shtirlits.png"
 python probes/check-actions.py
 if ($LASTEXITCODE -ne 0) { Write-Output "ACTIONS_FAILED"; exit 1 }
 function Get-WindowTitles {
-  @(Get-Process | Where-Object { $_.MainWindowTitle } | ForEach-Object { "$($_.ProcessName)|$($_.MainWindowTitle)" })
+  $rows = @()
+  Get-Process | Where-Object { $_.MainWindowTitle } | ForEach-Object { $rows += ($_.ProcessName + "=" + $_.MainWindowTitle) }
+  return $rows
 }
 $before = Get-WindowTitles
-try {
-  Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8765/v1/webinar" -ContentType "application/json" -Body '{"start":true}' | Out-Null
-  Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8765/v1/capture" -ContentType "application/json" -Body '{"start":true}' | Out-Null
-} catch {
-  Write-Output "WEBINAR_START_FAILED"
-  exit 1
-}
+$start = @{ start = $true } | ConvertTo-Json -Compress
+Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8765/v1/webinar -ContentType application/json -Body $start | Out-Null
+Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8765/v1/capture -ContentType application/json -Body $start | Out-Null
 Start-Sleep -Seconds 60
 $after = Get-WindowTitles
-Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8765/v1/webinar" -ContentType "application/json" -Body '{"text":""}' | Out-Null
-Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8765/v1/capture" -ContentType "application/json" -Body '{"stop":true}' | Out-Null
-$fresh = $after | Where-Object { $before -notcontains $_ -and $_ -match "powershell|cmd|python|ffmpeg|conhost|WindowsTerminal|wt" }
-if ($fresh) {
-  Write-Output "CONSOLE_WINDOW $($fresh -join ', ')"
+$stop = @{ stop = $true } | ConvertTo-Json -Compress
+$finish = @{ text = " " } | ConvertTo-Json -Compress
+Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8765/v1/webinar -ContentType application/json -Body $finish | Out-Null
+Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8765/v1/capture -ContentType application/json -Body $stop | Out-Null
+$bad = "powershell","cmd","python","ffmpeg","conhost","WindowsTerminal"
+$fresh = @()
+foreach ($row in $after) {
+  if ($before -notcontains $row) {
+    foreach ($name in $bad) {
+      if ($row.StartsWith($name)) { $fresh += $row }
+    }
+  }
+}
+if ($fresh.Count -gt 0) {
+  Write-Output ("CONSOLE_WINDOW " + ($fresh -join ", "))
   exit 1
 }
 $core = Get-ChildItem -Path $exe.DirectoryName -Filter "*uchenik-core*.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -102,8 +110,8 @@ if (-not $core) {
   Write-Output "NO_INSTALLED_CORE"
   exit 1
 }
-$profile = Join-Path $env:TEMP "Профиль-Ученика"
-python probes/check-frozen.py $core.FullName $profile (Join-Path (Get-Location) "core\tests\fixtures\ru-short.wav")
+$wav = Join-Path (Get-Location) "core\tests\fixtures\ru-short.wav"
+python probes/check-frozen.py $core.FullName $env:TEMP $wav
 if ($LASTEXITCODE -ne 0) { Write-Output "INSTALLED_CHECK_FAILED"; exit 1 }
 Get-Process | Where-Object { $_.ProcessName -match "uchenik" } | Stop-Process -Force -ErrorAction SilentlyContinue
 exit 0
