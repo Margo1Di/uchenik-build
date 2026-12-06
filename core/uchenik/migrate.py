@@ -37,7 +37,7 @@ CREATE TABLE IF NOT EXISTS turns (
 );
 """
 
-LATEST = 2
+LATEST = 3
 
 
 def _now() -> str:
@@ -75,9 +75,18 @@ def _v2(db: sqlite3.Connection) -> None:
         db.execute("ALTER TABLE tasks ADD COLUMN lease_until TEXT")
 
 
+def _v3(db: sqlite3.Connection) -> None:
+    # Таблицы обучения: реестр, изменения, кнопка Telegram. CREATE IF NOT EXISTS — старые данные не трогаются.
+    from uchenik.kb.schema import learning_columns
+
+    db.executescript(SCHEMA)
+    learning_columns(db)
+
+
 STEPS: list[tuple[int, str, object]] = [
     (1, "documents-and-knowledge", _v1),
     (2, "events-grants-lease", _v2),
+    (3, "learning-approval-tables", _v3),
 ]
 
 
