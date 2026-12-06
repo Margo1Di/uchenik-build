@@ -333,7 +333,7 @@ $after = Get-WindowTitles
 $stop = @{ stop = $true } | ConvertTo-Json -Compress
 $finish = @{ text = " " } | ConvertTo-Json -Compress
 Send-Local "/v1/webinar" $finish ""
-Send-Local "/v1/capture" $stop "остановлена"
+Send-Local "/v1/capture" $stop ""
 $bad = "powershell","cmd","python","ffmpeg","conhost","WindowsTerminal"
 $fresh = @()
 foreach ($row in $after) {
