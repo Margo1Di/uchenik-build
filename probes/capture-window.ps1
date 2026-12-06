@@ -146,14 +146,48 @@ if ((Get-Item $out).Length -lt 20000) {
   Write-Output "SCREENSHOT_TOO_SMALL $out"
   exit 1
 }
-Get-Process | Where-Object { $_.ProcessName -match "uchenik" } | Stop-Process -Force -ErrorAction SilentlyContinue
+function Stop-UchenikApps {
+  Get-CimInstance Win32_Process | ForEach-Object {
+    if ($_.Name -notmatch "uchenik") { return }
+    $cmd = $_.CommandLine
+    if ($cmd -and ($cmd -match "(?i)(^|\s)mcp(\s|$)")) { return }
+    if ($_.Name -match "mcp") { return }
+    Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue
+  }
+}
+function Wait-Core {
+  $deadline = (Get-Date).AddSeconds(30)
+  $portFile = Join-Path $env:TEMP "uchenik-port.txt"
+  $tokenFile = Join-Path $env:TEMP "uchenik-token.txt"
+  while ((Get-Date) -lt $deadline) {
+    if ((Test-Path $portFile) -and (Test-Path $tokenFile)) {
+      $readyPort = (Get-Content $portFile -Raw).Trim()
+      $readyToken = (Get-Content $tokenFile -Raw).Trim()
+      $savedProxy = [System.Net.WebRequest]::DefaultWebProxy
+      [System.Net.WebRequest]::DefaultWebProxy = $null
+      try {
+        $ready = Invoke-RestMethod -Uri "http://127.0.0.1:${readyPort}/health" -TimeoutSec 4
+        if ($ready.name -eq "uchenik" -and $ready.token -eq $readyToken) { return $true }
+      } catch {
+      } finally {
+        [System.Net.WebRequest]::DefaultWebProxy = $savedProxy
+      }
+    }
+    Start-Sleep -Seconds 2
+  }
+  return $false
+}
+Stop-UchenikApps
 Start-Sleep -Seconds 1
 function Save-Page([string]$Page, [string]$FileName) {
-  Get-Process | Where-Object { $_.ProcessName -match "uchenik" } | Stop-Process -Force -ErrorAction SilentlyContinue
+  Stop-UchenikApps
   Start-Sleep -Seconds 1
   $env:UCHENIK_START_PAGE = $Page
   Start-Process -FilePath $exe.FullName | Out-Null
-  Start-Sleep -Seconds 8
+  if (-not (Wait-Core)) {
+    Write-Output "HEALTH_DOWN $Page"
+    exit 1
+  }
   $shot = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
   $pen = [System.Drawing.Graphics]::FromImage($shot)
   $pen.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
@@ -192,14 +226,17 @@ function Get-WindowTitles {
 }
 $before = Get-WindowTitles
 $start = @{ start = $true } | ConvertTo-Json -Compress
-Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8765/v1/webinar -ContentType application/json -Body $start | Out-Null
-Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8765/v1/capture -ContentType application/json -Body $start | Out-Null
+$listenPort = "8765"
+$listenFile = Join-Path $env:TEMP "uchenik-port.txt"
+if (Test-Path $listenFile) { $listenPort = (Get-Content $listenFile -Raw).Trim() }
+Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:${listenPort}/v1/webinar" -ContentType application/json -Body $start | Out-Null
+Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:${listenPort}/v1/capture" -ContentType application/json -Body $start | Out-Null
 Start-Sleep -Seconds 60
 $after = Get-WindowTitles
 $stop = @{ stop = $true } | ConvertTo-Json -Compress
 $finish = @{ text = " " } | ConvertTo-Json -Compress
-Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8765/v1/webinar -ContentType application/json -Body $finish | Out-Null
-Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8765/v1/capture -ContentType application/json -Body $stop | Out-Null
+Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:${listenPort}/v1/webinar" -ContentType application/json -Body $finish | Out-Null
+Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:${listenPort}/v1/capture" -ContentType application/json -Body $stop | Out-Null
 $bad = "powershell","cmd","python","ffmpeg","conhost","WindowsTerminal"
 $fresh = @()
 foreach ($row in $after) {

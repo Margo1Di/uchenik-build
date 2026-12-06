@@ -3,14 +3,27 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
+import tempfile
 import urllib.request
+from pathlib import Path
+
+
+def core_base() -> str:
+    port = os.environ.get("UCHENIK_PORT", "8765")
+    path = Path(tempfile.gettempdir()) / "uchenik-port.txt"
+    if path.is_file():
+        raw = path.read_text(encoding="utf-8").strip()
+        if raw.isdigit():
+            port = raw
+    return f"http://127.0.0.1:{port}"
 
 
 def call(path: str, payload: dict) -> dict:
     data = json.dumps(payload).encode("utf-8")
     request = urllib.request.Request(
-        "http://127.0.0.1:8765" + path,
+        core_base() + path,
         data=data,
         headers={"Content-Type": "application/json"},
     )
@@ -19,7 +32,7 @@ def call(path: str, payload: dict) -> dict:
 
 
 def documents() -> list:
-    with urllib.request.urlopen("http://127.0.0.1:8765/v1/documents", timeout=20) as response:
+    with urllib.request.urlopen(core_base() + "/v1/documents", timeout=20) as response:
         payload = json.loads(response.read().decode("utf-8"))
     if isinstance(payload, dict):
         return payload.get("documents") or payload.get("items") or []

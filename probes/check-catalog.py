@@ -3,12 +3,24 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
+import tempfile
 import urllib.request
+from pathlib import Path
+
+
+def core_port() -> str:
+    path = Path(tempfile.gettempdir()) / "uchenik-port.txt"
+    if path.is_file():
+        raw = path.read_text(encoding="utf-8").strip()
+        if raw.isdigit():
+            return raw
+    return os.environ.get("UCHENIK_PORT", "8765")
 
 
 def main() -> int:
-    url = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8765/v1/program"
+    url = sys.argv[1] if len(sys.argv) > 1 else f"http://127.0.0.1:{core_port()}/v1/program"
     try:
         with urllib.request.urlopen(url, timeout=8) as response:
             data = json.load(response)
