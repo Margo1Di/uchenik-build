@@ -18,6 +18,7 @@ from uchenik.telegram_bot import (  # noqa: E402
     connect_bot,
     handle_update,
     reset_runtime,
+    use_api,
 )
 
 TOKEN = "100000:TESTTOKENTESTTOKENTEST"
@@ -55,6 +56,9 @@ class _BotApi(BaseHTTPRequestHandler):
 
     def _handle(self) -> None:
         body = self._read()
+        if self.path.endswith("/getMe"):
+            self._answer({"ok": True, "result": {"id": 100000, "is_bot": True, "first_name": "Uchenik", "username": "uchenik_test_bot"}})
+            return
         if self.path.endswith("/getUpdates"):
             found = list(getattr(self.server, "updates", []))
             if hasattr(self.server, "updates"):
@@ -82,6 +86,12 @@ class TelegramMockTests(unittest.TestCase):
         self.thread.start()
         port = self.server.server_address[1]
         self.transport = AiogramTransport(f"http://127.0.0.1:{port}")
+
+        class Confirmed:
+            def get_me(self, token):
+                return {"id": 100000, "is_bot": True, "username": "uchenik_test_bot"}
+
+        use_api(lambda: Confirmed())
 
     def tearDown(self):
         self.transport.close()

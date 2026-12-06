@@ -34,6 +34,7 @@ _STOP = threading.Event()
 _THREAD: threading.Thread | None = None
 _WORKER_LOCK = threading.Lock()
 _AUTOSTART = False
+_API = None
 
 
 class Unauthorized(Exception):
@@ -75,6 +76,14 @@ class AiogramTransport:
         bot = Bot(token, session=session)
         self._bots[token] = bot
         return bot
+
+    def get_me(self, token: str) -> dict:
+        async def run():
+            me = await self._bot(token).get_me()
+            return me.model_dump(mode="json")
+
+        found = self._run(run)
+        return found if isinstance(found, dict) else {}
 
     def get_updates(self, token: str, offset: int, timeout: int) -> list:
         async def run():
@@ -340,17 +349,34 @@ def set_autostart(enabled: bool) -> None:
 
 
 def reset_runtime() -> None:
+    global _API
     stop_worker()
+    _API = None
     _PLAIN.clear()
     from uchenik.telegram_vault import MemoryVault, use_vault
 
     use_vault(MemoryVault())
 
 
+def use_api(factory) -> None:
+    global _API
+    _API = factory
+
+
 def connect_bot(token: str, *, now: datetime | None = None, autostart: bool | None = None) -> dict:
     raw = (token or "").strip()
     if not _TOKEN.fullmatch(raw):
         raise ValueError("Токен не похож на токен бота. Скопируйте его у BotFather целиком, без пробелов.")
+    checker = _API() if _API is not None else AiogramTransport()
+    try:
+        me = checker.get_me(raw)
+    except Unauthorized:
+        raise ValueError("Telegram не подтвердил токен. Скопируй его у @BotFather ещё раз.") from None
+    finally:
+        if _API is None and hasattr(checker, "close"):
+            checker.close()
+    if not isinstance(me, dict) or not me.get("is_bot"):
+        raise ValueError("Telegram не подтвердил токен. Скопируй его у @BotFather ещё раз.")
     fingerprint = _hash(raw)
     vault().set("bot-token", raw)
 
@@ -528,10 +554,10 @@ def handle_update(
     if user_id != bound:
         _remember(update_id)
         return {
-            "dropped": False,
+            "dropped": True,
             "reason": "foreign",
             "chat_id": chat_id,
-            "replies": ["Этот бот уже привязан к другому человеку."],
+            "replies": [],
             "model_called": False,
         }
     forwarded = _save_forward(db, message, text)
@@ -557,7 +583,9 @@ def _try_pair(user_id: int, chat_id: int, text: str, now: datetime) -> dict:
             ok_time = datetime.fromisoformat(expires) >= now
         except ValueError:
             ok_time = False
-    if data.get("pairing_hash") and ok_time and re.fullmatch(r"\d{6}", code) and _hash(code) == data["pairing_hash"]:
+    start = code.lower() in {"/start", "start"}
+    code_ok = bool(re.fullmatch(r"\d{6}", code) and _hash(code) == data.get("pairing_hash"))
+    if data.get("pairing_hash") and ok_time and (start or code_ok):
 
         def mutate(state: dict) -> None:
             state["bot"]["bound_user_id"] = user_id
@@ -695,7 +723,15 @@ def _interpret(db, text: str, *, now: datetime, allow_model: bool, complete, ori
         return {"reason": "empty", "replies": pieces or ["Напишите вопрос."], "model_called": False}
     result = reply(db, stripped, complete=complete, use_model=allow_model)
     pieces.append(result["answer"])
-    return {"reason": "question", "replies": pieces, "model_called": bool(result.get("model_called")), "answer": result["answer"]}
+    from uchenik.voice.session import context_id
+
+    return {
+        "reason": "question",
+        "replies": pieces,
+        "model_called": bool(result.get("model_called")),
+        "answer": result["answer"],
+        "context_id": context_id(),
+    }
 
 
 def _menu(db, text: str) -> str | None:
