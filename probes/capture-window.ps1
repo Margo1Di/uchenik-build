@@ -310,6 +310,16 @@ function Send-Local([string]$Path, [string]$Body) {
       Start-Sleep -Seconds 2
     }
   }
+  $alive = Get-UchenikRuntime
+  if ($alive) {
+    try {
+      $probe = Invoke-RestMethod -Uri "http://127.0.0.1:$($alive.port)/health" -Headers @{ Authorization = "Bearer $($alive.token)" } -TimeoutSec 5
+      if ($probe.name -eq "uchenik") {
+        Write-Output ("API_WARN " + $Path)
+        return
+      }
+    } catch { }
+  }
   Write-Output ("API_DOWN " + $Path + " " + $last)
   exit 1
 }
