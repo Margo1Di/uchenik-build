@@ -30,9 +30,12 @@ from uchenik.store import connect, new_task, search  # noqa: E402
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def _cmdline(pid: int) -> str:
-    raw = Path(f"/proc/{pid}/cmdline").read_bytes()
-    return raw.replace(b"\x00", b" ").decode("utf-8", "replace")
+def _cmdline(pid: int, args=None) -> str:
+    proc = Path(f"/proc/{pid}/cmdline")
+    if proc.is_file():
+        return proc.read_bytes().replace(b"\x00", b" ").decode("utf-8", "replace")
+    # На Windows и macOS нет /proc: берём командную строку, с которой процесс запущен.
+    return " ".join(str(part) for part in (args or []))
 
 
 def _free_port() -> int:
@@ -261,8 +264,8 @@ class SecurityTests(unittest.TestCase):
             self.assertEqual(lock["pid"], kernel.pid)
             self.assertEqual(lock["version"], "0.1.10")
             commands = {
-                kernel.pid: _cmdline(kernel.pid),
-                bridge.pid: _cmdline(bridge.pid),
+                kernel.pid: _cmdline(kernel.pid, kernel.args),
+                bridge.pid: _cmdline(bridge.pid, bridge.args),
             }
             self.assertNotIn("mcp", commands[kernel.pid].split())
             self.assertTrue(is_mcp_bridge(commands[bridge.pid]))
