@@ -285,11 +285,24 @@ $before = Get-WindowTitles
 $start = @{ start = $true } | ConvertTo-Json -Compress
 function Send-Local([string]$Path, [string]$Body) {
   $uri = "http://127.0.0.1:${port}$Path"
-  [System.Net.ServicePointManager]::MaxServicePointIdleTime = 1
+  [System.Net.ServicePointManager]::Expect100Continue = $false
   $last = "no reply"
+  $bytes = [System.Text.Encoding]::UTF8.GetBytes($Body)
   foreach ($attempt in 1, 2, 3) {
     try {
-      Invoke-RestMethod -Method Post -Uri $uri -Headers @{ Authorization = "Bearer $token" } -ContentType application/json -Body $Body -TimeoutSec 30 | Out-Null
+      $req = [System.Net.HttpWebRequest]::Create($uri)
+      $req.Method = "POST"
+      $req.ContentType = "application/json; charset=utf-8"
+      $req.KeepAlive = $false
+      $req.Timeout = 30000
+      $req.ReadWriteTimeout = 30000
+      $req.Headers.Add("Authorization", "Bearer $token")
+      $req.ContentLength = $bytes.Length
+      $out = $req.GetRequestStream()
+      $out.Write($bytes, 0, $bytes.Length)
+      $out.Close()
+      $resp = $req.GetResponse()
+      $resp.Close()
       return
     } catch {
       $last = $_.Exception.Message
