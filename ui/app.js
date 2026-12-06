@@ -20,6 +20,7 @@ function show(name) {
   if (name === "learning") {
     loadCapture();
     loadProgram();
+    loadWebinarSound();
   }
   if (name === "knowledge") loadKnowledge();
   if (name === "skills") loadSkills();
@@ -1562,16 +1563,29 @@ async function loadProgram() {
     lessons = lessons.filter((lesson) => lesson.id === openId).concat(lessons.filter((lesson) => lesson.id !== openId));
   }
   list.innerHTML = lessons.map((lesson) => {
-    const html = DOMPurify.sanitize(marked.parse(lesson.body, { async: false }));
+    const html = DOMPurify.sanitize(marked.parse(lesson.body || "", { async: false }));
+    const drop = lesson.own ? `<button class="btn" type="button" data-remove="${escapeHtml(lesson.id)}">Удалить</button>` : "";
     return `
     <article class="item lesson-card" id="lesson-${escapeHtml(lesson.id)}">
       <div class="grow">
         <h3>${escapeHtml(lesson.title)}</h3>
+        <small>${lesson.ready ? "Уже стоит. Урок: использовать." : "Пока нет. Урок: поставить."}</small>
         <div class="lesson-body">${html}</div>
       </div>
       <button class="btn" type="button" data-lesson="${escapeHtml(lesson.id)}">${lesson.done ? "Пройден" : "Я сделал"}</button>
+      ${drop}
     </article>`;
   }).join("");
+  list.querySelectorAll("[data-remove]").forEach((button) => {
+    button.onclick = async () => {
+      const result = await api("/v1/program", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ remove: button.dataset.remove }),
+      });
+      renderProgram(result);
+    };
+  });
   if (openId) {
     const card = document.getElementById("lesson-" + openId);
     if (card) card.scrollIntoView({ block: "start" });
@@ -1593,15 +1607,123 @@ function renderProgram(data) {
   return data;
 }
 
-document.getElementById("webinar-start").onclick = () => {
-  document.getElementById("lesson-float").hidden = false;
-  capture({ start: true });
-  document.getElementById("webinar-status").textContent = "Окно урока поверх. Кадры идут. Говори в микрофон, если нужно.";
+async function loadWebinarSound() {
+  const data = await api("/v1/webinar");
+  const line = document.getElementById("webinar-sound");
+  if (line) line.textContent = data.label || "";
+}
+
+document.getElementById("add-agent").onclick = async () => {
+  const note = document.getElementById("program-note");
+  try {
+    const tauri = window.__TAURI__;
+    if (!tauri || !tauri.core || !tauri.core.invoke) {
+      note.textContent = "Выбор папки открывается в окне программы Ученик.";
+      return;
+    }
+    const directory = await tauri.core.invoke("pick_folder");
+    if (!directory) return;
+    const result = await api("/v1/program", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ folder: directory }),
+    });
+    note.textContent = "Агент добавлен.";
+    renderProgram(result);
+  } catch (error) {
+    note.textContent = error.message;
+  }
 };
 
-document.getElementById("webinar-save").onclick = () => capture({});
+document.getElementById("webinar-start").onclick = async () => {
+  document.getElementById("lesson-float").hidden = false;
+  capture({ start: true });
+  try {
+    const data = await api("/v1/webinar", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ start: true }),
+    });
+    document.getElementById("webinar-sound").textContent = data.label || "";
+    document.getElementById("webinar-status").textContent = "Окно урока поверх. Кадры идут. " + (data.label || "");
+    if (data.source === "mic") startWebinarMic();
+  } catch (error) {
+    document.getElementById("webinar-status").textContent = error.message;
+  }
+};
+
+let webinarTimer = null;
+let webinarRec = null;
+
+async function startWebinarMic() {
+  if (webinarRec) return;
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
+  } catch (error) {
+    return;
+  }
+  const ctx = new AudioContext();
+  const source = ctx.createMediaStreamSource(stream);
+  const proc = ctx.createScriptProcessor(4096, 1, 1);
+  const mute = ctx.createGain();
+  mute.gain.value = 0;
+  const chunks = [];
+  proc.onaudioprocess = (event) => {
+    chunks.push(new Float32Array(event.inputBuffer.getChannelData(0)));
+  };
+  source.connect(proc);
+  proc.connect(mute);
+  mute.connect(ctx.destination);
+  webinarRec = { stream, ctx, proc, chunks, rate: ctx.sampleRate };
+  webinarTimer = setInterval(async () => {
+    if (!webinarRec || !webinarRec.chunks.length) return;
+    const taken = webinarRec.chunks.splice(0);
+    const samples = floatTo16k(taken, webinarRec.rate);
+    if (!samples.length) return;
+    try {
+      await api("/v1/webinar", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ audio_base64: wavBase64(samples) }),
+      });
+    } catch (error) {}
+  }, 8000);
+}
+
+async function stopWebinarMic() {
+  if (webinarTimer) clearInterval(webinarTimer);
+  webinarTimer = null;
+  const rec = webinarRec;
+  webinarRec = null;
+  if (!rec) return;
+  rec.proc.disconnect();
+  rec.stream.getTracks().forEach((track) => track.stop());
+  const samples = floatTo16k(rec.chunks, rec.rate);
+  try { await rec.ctx.close(); } catch (error) {}
+  if (!samples.length) return;
+  try {
+    await api("/v1/webinar", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ audio_base64: wavBase64(samples) }),
+    });
+  } catch (error) {}
+}
+
+document.getElementById("webinar-save").onclick = async () => {
+  capture({});
+  try {
+    await api("/v1/webinar", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mark: "вот это сохрани" }),
+    });
+  } catch (error) {}
+};
 
 document.getElementById("webinar-stop").onclick = async () => {
+  await stopWebinarMic();
   await capture({ stop: true });
   const box = document.getElementById("webinar-status");
   try {

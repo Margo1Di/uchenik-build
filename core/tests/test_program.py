@@ -9,7 +9,10 @@ from pathlib import Path
 
 os.environ["UCHENIK_HOME"] = tempfile.mkdtemp(prefix="uchenik-program-")
 
-from uchenik.program import catalog, finish_webinar, mark_done  # noqa: E402
+from uchenik.loopback import sound_status  # noqa: E402
+from uchenik.voice.model import model_ready  # noqa: E402
+from uchenik.voice.worker import recognize_wav  # noqa: E402
+from uchenik.program import add_from_folder, catalog, finish_webinar, mark_done, remove_card  # noqa: E402
 from uchenik.store import connect, list_documents  # noqa: E402
 
 
@@ -23,7 +26,9 @@ class ProgramTests(unittest.TestCase):
         titles = [item["title"] for item in found["lessons"]]
         self.assertIn("Штирлиц", titles)
         self.assertIn("Связки нейросетей", titles)
-        self.assertTrue(any(item["id"] == "telegram" for item in found["checks"]))
+        shtirlits = next(item for item in found["lessons"] if item["id"] == "01-shtirlits")
+        self.assertFalse(shtirlits["body"].lstrip().startswith("#"))
+        self.assertIn(shtirlits["mode"], {"поставить", "использовать"})
         updated = mark_done("01-shtirlits")
         done = next(item for item in updated["lessons"] if item["id"] == "01-shtirlits")
         self.assertTrue(done["done"])
@@ -41,3 +46,53 @@ class ProgramTests(unittest.TestCase):
     def test_unknown_lesson_is_refused(self):
         with self.assertRaises(ValueError):
             mark_done("нет-такого")
+
+    def test_own_card_is_the_instruction_without_a_model(self):
+        folder = self.home / "Мой агент"
+        folder.mkdir()
+        (folder / "AGENTS.md").write_text("Делай уроки коротко.\n", encoding="utf-8")
+        found = add_from_folder(str(folder))
+        card = next(item for item in found["lessons"] if item["own"])
+        self.assertIn("Делай уроки коротко.", card["body"])
+        self.assertNotIn("# ", card["body"][:5])
+        left = remove_card(card["id"])
+        self.assertFalse(any(item["id"] == card["id"] for item in left["lessons"]))
+
+    def test_sound_source_is_named(self):
+        status = sound_status()
+        self.assertIn(status["source"], {"wasapi", "mic"})
+        self.assertTrue(status["label"].startswith("Звук:"))
+
+    def test_catalog_has_the_ten_lessons_and_globs(self):
+        from uchenik.program import _sign_ready
+
+        titles = [item["title"] for item in catalog()["lessons"]]
+        self.assertEqual(len(titles), 10)
+        self.assertIn("Claude Code", titles)
+        self.assertIn("Как учиться на вебинаре с Учеником", titles)
+        folder = self.home / "extensions"
+        (folder / "anthropic.claude-code-9").mkdir(parents=True)
+        self.assertTrue(_sign_ready([str(folder / "anthropic.claude-code-*")]))
+        self.assertFalse(_sign_ready([str(folder / "missing-*")]))
+
+    def test_same_frame_is_skipped_and_there_is_no_cap_of_24(self):
+        from uchenik.capture import frame_changed, start_recording
+
+        same = b"\x89PNG\r\n\x1a\nsame"
+        changed, digest = frame_changed("", same)
+        self.assertTrue(changed)
+        again, _digest = frame_changed(digest, same)
+        self.assertFalse(again)
+        started = start_recording(lambda: None, grab=lambda: same, interval=0.01)
+        self.assertNotIn("24", started["summary"])
+        from uchenik.capture import stop_recording
+
+        stop_recording()
+
+    def test_russian_clip_transcript_is_not_empty(self):
+        wav = Path(__file__).resolve().parent / "fixtures" / "ru-short.wav"
+        self.assertTrue(wav.is_file())
+        if not model_ready():
+            self.skipTest("модель речи ещё не скачана")
+        text = recognize_wav(wav)
+        self.assertTrue(text.strip())

@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import subprocess
 import sys
 import threading
@@ -13,7 +14,6 @@ from datetime import datetime, timezone
 from uchenik.learn import import_files
 from uchenik.paths import data_dir
 
-MAX_FRAMES = 24
 INTERVAL_SECONDS = 5
 _lock = threading.Lock()
 _stop = threading.Event()
@@ -26,7 +26,7 @@ def status() -> dict:
     return {
         "running": running,
         "saved": len(list((data_dir() / "captures").glob("urok-*.png"))) if (data_dir() / "captures").is_dir() else 0,
-        "limit": MAX_FRAMES,
+        "limit": None,
         "note": "",
     }
 
@@ -85,7 +85,12 @@ def capture_once(db, grab=grab_png) -> dict:
     return {"status": saved["status"], "summary": "Кадр урока сохранён. " + saved["summary"]}
 
 
-def start_recording(db_factory, grab=grab_png, interval: float = INTERVAL_SECONDS, limit: int = MAX_FRAMES) -> dict:
+def frame_changed(previous: str, data: bytes) -> tuple[bool, str]:
+    digest = hashlib.sha256(data).hexdigest()
+    return digest != previous, digest
+
+
+def start_recording(db_factory, grab=grab_png, interval: float = INTERVAL_SECONDS, limit: int | None = None) -> dict:
     global _worker
     with _lock:
         if _worker is not None and _worker.is_alive():
@@ -94,19 +99,36 @@ def start_recording(db_factory, grab=grab_png, interval: float = INTERVAL_SECOND
 
         def run() -> None:
             taken = 0
-            while not _stop.is_set() and taken < limit:
+            previous = ""
+            while not _stop.is_set() and (limit is None or taken < limit):
+                try:
+                    data = grab()
+                except Exception:
+                    if _stop.wait(interval):
+                        break
+                    continue
+                changed, digest = frame_changed(previous, data)
+                if not changed:
+                    if _stop.wait(interval):
+                        break
+                    continue
+                previous = digest
                 db = db_factory()
                 try:
-                    capture_once(db, grab)
+                    if db is not None:
+                        save_frame(db, data)
+                except Exception:
+                    pass
                 finally:
-                    db.close()
+                    if db is not None:
+                        db.close()
                 taken += 1
                 if _stop.wait(interval):
                     break
 
         _worker = threading.Thread(target=run, name="uchenik-capture", daemon=True)
         _worker.start()
-    return {"status": "completed", "summary": f"Запись экрана начата. Не больше {limit} кадров."}
+    return {"status": "completed", "summary": "Запись экрана начата. Одинаковые кадры пропускаются."}
 
 
 def stop_recording() -> dict:

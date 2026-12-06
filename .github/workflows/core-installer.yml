@@ -79,6 +79,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          python -m pip install --disable-pip-version-check pyaudiowpatch==0.2.12.9
           pyinstaller --noconfirm --clean --onefile --noconsole --name uchenik-core \
             --paths core \
             --add-data "ui;ui" \
@@ -95,6 +96,8 @@ jobs:
             --hidden-import sherpa_onnx \
             --collect-all sherpa_onnx \
             --collect-all av \
+            --hidden-import pyaudiowpatch \
+            --collect-all pyaudiowpatch \
             --exclude-module mcp.cli \
             --exclude-module openai.helpers \
             core/launch.py
@@ -197,6 +200,11 @@ jobs:
           set -euo pipefail
           python -m pip install --disable-pip-version-check pyinstaller==6.16.0
           if [ "$(uname)" = "Darwin" ]; then python probes/rename-python-bundle.py; fi
+          audio_flags=""
+          if [ "${{ matrix.os }}" = "windows-latest" ]; then
+            python -m pip install --disable-pip-version-check pyaudiowpatch==0.2.12.9
+            audio_flags="--hidden-import pyaudiowpatch --collect-all pyaudiowpatch"
+          fi
           pyinstaller --noconfirm --clean --onefile --noconsole --name uchenik-core \
             --paths core \
             --add-data "ui${{ matrix.sep }}ui" \
@@ -215,6 +223,7 @@ jobs:
             --collect-all av \
             --exclude-module mcp.cli \
             --exclude-module openai.helpers \
+            $audio_flags \
             core/launch.py
           mkdir -p src-tauri/binaries
           if [ "${{ matrix.os }}" = "windows-latest" ]; then

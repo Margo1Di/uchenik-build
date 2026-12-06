@@ -17,7 +17,8 @@ from uchenik.mcp_http import handle as mcp_http
 from uchenik.dialogue import MODEL_CALLS
 from uchenik.learn import import_course, import_directory, import_files
 from uchenik.paths import ui_dir
-from uchenik.program import catalog, finish_webinar, mark_done
+from uchenik.loopback import append_audio, mark_moment, sound_status, start_listen
+from uchenik.program import add_from_folder, catalog, finish_webinar, mark_done, remove_card
 from uchenik.settings import load_public, save_settings
 from uchenik.kb.http import handle_get, handle_post
 from uchenik.store import connect, list_documents, list_tasks, list_turns
@@ -133,6 +134,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         if parsed.path == "/v1/program":
             self._send(200, catalog())
+            return
+        if parsed.path == "/v1/webinar":
+            self._send(200, sound_status())
             return
         if parsed.path == "/v1/capture":
             self._send(200, capture_status())
@@ -302,13 +306,34 @@ class Handler(BaseHTTPRequestHandler):
             return
         if parsed.path == "/v1/program":
             try:
-                if not payload.get("done"):
+                if payload.get("folder"):
+                    self._send(200, add_from_folder(str(payload.get("folder"))))
+                elif payload.get("remove"):
+                    self._send(200, remove_card(str(payload.get("remove"))))
+                elif payload.get("done"):
+                    self._send(200, mark_done(str(payload.get("done"))))
+                else:
                     raise ValueError("Не понял урок.")
-                self._send(200, mark_done(str(payload.get("done"))))
             except ValueError as exc:
                 self._send(400, {"error": str(exc)})
             return
         if parsed.path == "/v1/webinar":
+            if payload.get("start"):
+                self._send(200, start_listen())
+                return
+            if payload.get("audio_base64"):
+                import base64
+
+                try:
+                    raw = base64.b64decode(str(payload.get("audio_base64")), validate=False)
+                except Exception:
+                    self._send(400, {"error": "Запись не разобрана."})
+                    return
+                self._send(200, append_audio(raw))
+                return
+            if payload.get("mark"):
+                self._send(200, mark_moment(str(payload.get("mark"))))
+                return
             db = connect()
             try:
                 result = finish_webinar(db, str(payload.get("text") or ""))
