@@ -13,11 +13,28 @@ if ($env:OLD_SETUP -and (Test-Path $env:OLD_SETUP)) {
     exit 1
   }
   Start-Sleep -Seconds 2
-  $oldExe = Get-ChildItem -Path $env:LOCALAPPDATA -Filter "uchenik.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+  $cyrillic = -join ([char]0x0423,[char]0x0447,[char]0x0435,[char]0x043D,[char]0x0438,[char]0x043A)
+  $oldCandidates = @(
+    (Join-Path $env:LOCALAPPDATA "Uchenik\uchenik.exe"),
+    (Join-Path $env:LOCALAPPDATA "$cyrillic\uchenik.exe")
+  )
+  $oldExe = $null
+  foreach ($candidatePath in $oldCandidates) {
+    if (Test-Path -LiteralPath $candidatePath) {
+      $item = Get-Item -LiteralPath $candidatePath
+      if ($item.Length -gt 1000000) { $oldExe = $item; break }
+    }
+  }
+  if (-not $oldExe) {
+    $oldExe = Get-ChildItem -Path $env:LOCALAPPDATA -Filter "uchenik.exe" -Recurse -ErrorAction SilentlyContinue |
+      Where-Object { $_.FullName -notmatch '\\WindowsApps\\' -and $_.Length -gt 1000000 } |
+      Select-Object -First 1
+  }
   if (-not $oldExe) {
     Write-Output "OLD_EXE_MISSING"
     exit 1
   }
+  Write-Output "old exe $($oldExe.FullName)"
   $dataHome = if ($env:UCHENIK_HOME) { $env:UCHENIK_HOME } else { Join-Path $env:APPDATA "Uchenik" }
   New-Item -ItemType Directory -Force -Path $dataHome | Out-Null
   $upgradeMarker = Join-Path $dataHome "upgrade-keep.txt"
