@@ -117,6 +117,9 @@ Save-Page "telegram" "app-telegram.png"
 Save-Page "settings" "app-settings.png"
 Save-Page "activity" "app-activity.png"
 Save-Page "ready" "app-home-ready.png"
+Save-Page "wizard" "app-wizard.png"
+Save-Page "home-dark" "app-home-dark.png"
+Save-Page "home-1024" "app-home-1024.png"
 Save-Page "shtirlits" "app-shtirlits.png"
 python probes/check-actions.py
 if ($LASTEXITCODE -ne 0) { Write-Output "ACTIONS_FAILED"; exit 1 }
