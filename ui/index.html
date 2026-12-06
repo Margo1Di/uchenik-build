@@ -282,6 +282,21 @@
           <label>Облачный пароль<br><input class="field full" id="tg-cloud" type="password" autocomplete="off"></label>
         </div>
       </details>
+      <div class="section" style="max-width:640px">
+        <h2>Вопросы с телефона</h2>
+        <ol class="steps-list">
+          <li>Открой @BotFather в Telegram.</li>
+          <li>Напиши ему /newbot и ответь на вопросы.</li>
+          <li>Скопируй токен и вставь его в поле. Дальше Ученик проверит токен сам.</li>
+        </ol>
+        <label>Токен бота<br><input class="field full" id="tg-bot-token" type="password" autocomplete="off" aria-label="Токен бота"></label>
+        <div class="row">
+          <button class="btn" type="button" data-go="home">← Назад</button>
+          <button class="btn" type="button" id="tg-bot-save">Привязать бота</button>
+          <button class="btn primary" type="button" data-go="home">Дальше</button>
+        </div>
+        <p id="tg-bot-note" role="status"></p>
+      </div>
       <p id="telegram-status" class="section" role="status"></p>
       <div id="tg-plan"></div>
     </section>

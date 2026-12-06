@@ -18,6 +18,7 @@ from uchenik.telegram_bot import (  # noqa: E402
     UrllibTransport,
     connect_bot,
     disconnect_bot,
+    use_api,
     handle_phrase,
     handle_update,
     open_challenge,
@@ -36,6 +37,20 @@ NOW = datetime.now(timezone.utc).replace(microsecond=0) + timedelta(hours=2)
 def _home() -> None:
     os.environ["UCHENIK_HOME"] = tempfile.mkdtemp(prefix="uchenik-bot-case-")
     reset_runtime()
+    me = json.loads((Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "bot-getMe.json").read_text(encoding="utf-8"))
+
+    class RecordedMe:
+        def get_me(self, token):
+            if not me.get("ok") or token != TOKEN:
+                from uchenik.telegram_bot import Unauthorized
+
+                raise Unauthorized()
+            return me["result"]
+
+        def close(self):
+            return None
+
+    use_api(lambda: RecordedMe())
 
 
 def _update(update_id, user_id, text="", chat_type="private", voice=None, document=None):
@@ -228,6 +243,26 @@ class TelegramBotTests(unittest.TestCase):
         text = " ".join(row["body"] for row in self.db.execute("SELECT body FROM documents").fetchall())
         self.assertIn("не выполнялось", text)
         self.assertNotIn("abc", text)
+
+    def test_recorded_bot_api_binds_owner_and_shares_the_window(self):
+        from uchenik.voice.service import handle_dialogue
+
+        window = handle_dialogue(self.db, {"message": "что было на вебинаре"})
+        raw = json.loads(
+            (Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "bot-getUpdates.json").read_text(encoding="utf-8")
+        )
+        self.assertTrue(raw["ok"])
+        transport = FakeTransport(raw["result"])
+        connect_bot(TOKEN, now=NOW, autostart=False)
+        polled = poll_once(transport, now=NOW, db=self.db, complete=lambda *args: "ответ из ядра")
+        sent = " ".join(item["text"] for item in transport.sent)
+        self.assertIn("Готово", sent)
+        self.assertIn("Ключа ещё нет", sent)
+        self.assertNotIn(TOKEN, sent)
+        self.assertTrue(all(item["chat_id"] == 7 for item in transport.sent))
+        phone = handle_update(self.db, _update(4, 7, "ещё вопрос"), now=NOW)
+        self.assertEqual(phone["context_id"], window["context_id"])
+        self.assertEqual(phone["reason"], "question")
 
 
 if __name__ == "__main__":
