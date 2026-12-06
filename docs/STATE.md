@@ -14,7 +14,7 @@
 | UC08 | SYNTHETIC_PASS | артефакт `result.json`, ошибка карточки и повтор после исправления, выход за область не проходит |
 | UC09 | SYNTHETIC_PASS | три новые задачи N1–N3, сравнение без навыка и с навыком локальным исполнителем; модель не вызывалась. Независимый оценщик — BLOCKED |
 | A09 | SYNTHETIC_PASS | скрытая вариация «дата / подпись» в тесте. Карточка с id A и пустым полем не засчитывается. Запечатанная вариация проверяющего в репозитории отсутствует — LIVE BLOCKED |
-| P-05 | SYNTHETIC_PASS на Linux | chroot без сети, чужой файл не виден. macOS `sandbox-exec` и Windows AppContainer написаны и стоят в `.github/workflows/isolation.yml`. Прогон 47657620190 на ubuntu/windows/macos не стартовал: GitHub отказал из-за лимита оплаты, шаги тестов не выполнялись |
+| P-05 | SYNTHETIC_PASS на Linux | chroot без сети, чужой файл не виден. macOS `sandbox-exec` и Windows AppContainer проверяет шаг `core.tests.test_isolation` в `core-installer.yml` (сборочный репозиторий: Ubuntu, Windows на ветках feat, Windows и обе macOS при сборке main) |
 | F5 | SYNTHETIC_PASS | публичная таблица больше не является зашитым ответом. Ответы проверяющего (REVIEWER-KIT) сюда не клались |
 | S03 | SYNTHETIC_PASS | `POST /v1/practice` по-прежнему ждёт подтверждения человека и не стартует от роли machine |
 

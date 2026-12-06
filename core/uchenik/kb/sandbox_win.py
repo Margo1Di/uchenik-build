@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -31,6 +32,17 @@ def _run(workspace: Path, python: str, timeout: int) -> dict:
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
     userenv = ctypes.WinDLL("userenv", use_last_error=True)
     advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+    userenv.CreateAppContainerProfile.argtypes = [
+        wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.LPCWSTR,
+        ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(ctypes.c_void_p),
+    ]
+    userenv.CreateAppContainerProfile.restype = ctypes.HRESULT
+    userenv.DeriveAppContainerSidFromAppContainerName.argtypes = [wintypes.LPCWSTR, ctypes.POINTER(ctypes.c_void_p)]
+    userenv.DeriveAppContainerSidFromAppContainerName.restype = wintypes.BOOL
+    advapi32.ConvertSidToStringSidW.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_wchar_p)]
+    advapi32.ConvertSidToStringSidW.restype = wintypes.BOOL
+    advapi32.FreeSid.argtypes = [ctypes.c_void_p]
+    advapi32.FreeSid.restype = ctypes.c_void_p
 
     sid = ctypes.c_void_p()
     name = "UchenikPractice"
@@ -44,10 +56,10 @@ def _run(workspace: Path, python: str, timeout: int) -> dict:
     if not advapi32.ConvertSidToStringSidW(sid, ctypes.byref(text)) or not text.value:
         raise OSError("не удалось назвать контейнер")
     sid_text = text.value
-    kernel32.LocalFree(text)
+    icacls = str(Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "icacls.exe")
     for folder in {str(workspace), sys.base_prefix, str(Path(python).resolve().parent)}:
         done = subprocess.run(
-            ["icacls", folder, "/grant", f"*{sid_text}:(OI)(CI)M", "/T", "/C"],
+            [icacls, folder, "/grant", f"*{sid_text}:(OI)(CI)M", "/T", "/C"],
             capture_output=True,
             check=False,
             timeout=60,
