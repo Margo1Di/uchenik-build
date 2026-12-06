@@ -16,7 +16,7 @@ from pathlib import Path
 
 os.environ["UCHENIK_HOME"] = tempfile.mkdtemp(prefix="uchenik-agents-")
 
-from uchenik.kb.changes import apply_change, outcome  # noqa: E402
+from uchenik.kb.changes import apply_change, outcome, revoke_change  # noqa: E402
 from uchenik.kb.errors import KbError  # noqa: E402
 from uchenik.kb.proposals import challenge, confirm  # noqa: E402
 from uchenik.kb.trust import address_file  # noqa: E402
@@ -219,6 +219,26 @@ class AgentRegistryTests(unittest.TestCase):
         self.assertEqual(applied["data"]["status"], "rolled_back")
         self.assertFalse((self.home / "test-agents" / "work" / ".claude" / "agents" / "weak.md").exists())
         self.assertEqual(self._hashes(), self.before)
+        db.close()
+
+    def test_revoked_approval_does_not_write(self):
+        db = self._lesson()
+        item = outcome(db)["give"][0]
+        opened = challenge(db, {"proposal_id": item["id"], "version": item["version"], "digest": item["digest"]}, key(), "human")
+        nonce = opened["data"]["nonce"]
+        channel(opened["data"]["challenge_id"], nonce, item["digest"], item["version"])
+        confirm(
+            db,
+            {"challenge_id": opened["data"]["challenge_id"], "nonce": nonce, "version": item["version"], "digest": item["digest"], "scope_id": "test-agent", "budget_id": "0"},
+            key(),
+            "human",
+        )
+        revoked = revoke_change(db, opened["data"]["challenge_id"], {"expected_version": 2}, key(), "human")
+        self.assertFalse(revoked["data"]["applied"])
+        with self.assertRaises(KbError):
+            apply_change(db, item["id"], {"expected_version": revoked["version"], "approval_id": opened["data"]["challenge_id"]}, key(), "human")
+        self.assertEqual(self._hashes(), self.before)
+        self.assertFalse((self.home / "test-agents" / "work" / item["target"]).exists())
         db.close()
 
 

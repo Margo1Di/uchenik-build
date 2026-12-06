@@ -288,8 +288,17 @@ def finish_webinar(db, text: str) -> dict:
     if marks():
         lines = [f"- {item['label']}: {item['text']}" if item.get("text") else f"- {item['label']}" for item in marks()]
         parts.append("Моменты:\n" + "\n".join(lines))
-    if frames:
-        parts.append("Кадры:\n" + "\n".join(f"- {name}" for name in frames))
+    from uchenik.kb.screen import read_lesson
+
+    lesson = read_lesson(heard or note, [{"id": name, "readable": False} for name in frames])
+    if lesson["steps"]:
+        parts.append("Шаги из речи:\n" + "\n".join(f"- {step}" for step in lesson["steps"]))
+    if lesson["visual_only"]:
+        parts.append("Только на экране, в шаги не беру:\n" + "\n".join(f"- {item}" for item in lesson["visual_only"]))
+    if lesson["unreadable"]:
+        parts.append("Кадр не разобран:\n" + "\n".join(f"- {item}" for item in lesson["unreadable"]))
+    if lesson["gaps"]:
+        parts.append("Пропуски:\n" + "\n".join(f"- {item}" for item in lesson["gaps"]))
     body = "\n\n".join(parts)[:20000]
     add_document(db, "вебинар", "Конспект вебинара", body)
     db.commit()

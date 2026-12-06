@@ -225,7 +225,7 @@ def apply_change(db, public_id: str, payload: dict, key: str, actor: str) -> dic
         dest.parent.mkdir(parents=True, exist_ok=True)
         body_bytes = row["body"].encode("utf-8")
         dest.write_bytes(body_bytes)
-        ok = _effect(row["body"])
+        ok = invoke_file(dest)
         if not ok:
             _restore(dest, backup)
             version = row["version"] + 1
@@ -387,6 +387,47 @@ def _fresh(title: str, steps: list[str], kind: str) -> str:
     if kind == "create_agent":
         return f"---\nname: {name}\ndescription: {title}. Вызывать, когда просят применить этот метод.\n---\n\n# {title}\n\n## Шаги\n{lines}\n"
     return f"---\nname: {name}\ndescription: {title}. Применять только к данным этого метода.\n---\n\n# {title}\n\n## Шаги\n{lines}\n"
+
+
+def invoke_file(path: Path) -> bool:
+    """Проверить способность по файлу, который реально лежит на диске."""
+    if not path.is_file() or path.is_symlink():
+        return False
+    return _effect(path.read_text(encoding="utf-8"))
+
+
+def revoke_change(db, approval_id: str, payload: dict, key: str, actor: str) -> dict:
+    human_only(actor)
+    only(payload, {"expected_version"})
+
+    def work():
+        approval = db.execute("SELECT * FROM kb_change_approvals WHERE public_id=?", (approval_id,)).fetchone()
+        if approval is None:
+            raise KbError(404, "NOT_FOUND", "Такого одобрения нет.")
+        need_version(approval["version"], payload.get("expected_version"))
+        if approval["status"] == "revoked":
+            raise KbError(409, "CONFLICT", "Одобрение уже отозвано.")
+        row = db.execute("SELECT * FROM kb_changes WHERE id=?", (approval["change_id"],)).fetchone()
+        if row["status"] == "applied":
+            raise KbError(409, "CONFLICT", "Запись уже сделана. Её снимает откат, не отзыв одобрения.")
+        version = approval["version"] + 1
+        db.execute(
+            "UPDATE kb_change_approvals SET status='revoked', version=? WHERE id=?",
+            (version, approval["id"]),
+        )
+        change_version = row["version"]
+        if row["status"] == "approved":
+            change_version = row["version"] + 1
+            db.execute(
+                "UPDATE kb_changes SET status='revoked', version=?, summary=?, updated_utc=? WHERE id=?",
+                (change_version, "Одобрение отозвано. Запись остановлена.", now(), row["id"]),
+            )
+        data = _public(db.execute("SELECT * FROM kb_changes WHERE id=?", (row["id"],)).fetchone())
+        data["applied"] = False
+        data["written"] = False
+        return ok_body("Одобрение отозвано. Запись остановлена.", data, entity_id=row["public_id"], version=change_version)
+
+    return mutate(db, "change.revoke:" + approval_id, key, payload, work)
 
 
 def _effect(body: str) -> bool:

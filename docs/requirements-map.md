@@ -52,3 +52,68 @@
 | G7 | SYNTHETIC_PASS | `python -m uchenik --profile` против порога 450 МиБ и 10 с. Тот же замер в CI на Windows и Mac | Занятие с ASR на ноутбуке не измерялось |
 | T03 | SYNTHETIC_PASS | Память хранилища только при `UCHENIK_VAULT=memory` и не в frozen-программе | Детектор unittest убран |
 | T13 | SYNTHETIC_PASS | Открытый ключ `core/uchenik/update_public.key`. Секрет сборки `UPDATE_SIGNING_KEY`. Подпись считает cryptography, программа minisign в CI не ставится | Приватный ключ не в репозитории |
+
+## Зона обучения
+
+Ветка `fix/learning-2`. База — свежий `public-export` после зелёной песочницы в прогоне 47673748061. LIVE_PASS нет. Чужие строки выше не переписывались.
+
+| ID | Статус | Доказательство | Не переделывалось |
+|---|---|---|---|
+| R07, BUILD-07, S03 | SYNTHETIC_PASS | Рубрика из текста метода, без карточек A–D. Нет двух полей — проверка не стартует и модель не зовётся. `core/tests/test_practice_jail.py`, `test_learning2.py` | Песочница уже была |
+| UC08, A09 | SYNTHETIC_PASS | Артефакт в изоляции, ошибка и повтор, скрытая вариация, чужой файл и сеть не проходят. Запечатанный набор проверяющего в репозитории нет — живая приёмка BLOCKED | Да, #6 и песочница |
+| R11, UC10, BUILD-08, A19 | SYNTHETIC_PASS | Реестр, точный diff и sha256, новый агент вызывается чтением файла с диска. `test_agents.py`, `invoke_file` в `test_learning2.py` | Реестр был, вызов файла добавлен |
+| R12, UC12, A11 | SYNTHETIC_PASS | Кнопка Telegram, тестовый агент, откат байт в байт, отзыв одобрения до записи. Повтор сокета не пишет. `test_phone_grant.py`, `test_revoked_approval_does_not_write` | Цепочка была, отзыв добавлен |
+| UC05 | SYNTHETIC_PASS | Действие только с кадра не становится шагом. Неразобранный кадр и пропуск помечены. `test_screen_action_is_not_invented` | — |
+| UC17, A20 | SYNTHETIC_PASS логики; живой вход BLOCKED | Пояс IANA, дыра и двойное время перевода, одно пересечение не ставится, второй вход закрыт, пропуск после конца, отказ в допуске. `test_schedule_handles_dst_overlap_miss_and_one_entry` | — |
+| A07, R16 | SYNTHETIC_PASS | Без права read уроки не открываются. Неизвестный, закрытый и не покрытый урок не дают completed. `test_coursebook.py` | Да |
+| TG-A3, SOURCE-TG-GROUP | SYNTHETIC_PASS логики; живая группа BLOCKED | Группа отдельно от канала. Личный чат, бот и группа без разрешения участников не читаются. Оригиналы Штирлица не менялись. `test_telegram.py` | Каналы уже были |
+| G4 | BLOCKED без папки схем; чтение SYNTHETIC_PASS | Имена берутся из json, `brain_health` не выдумывается, файлы не пишутся. Нет `UCHENIK_BRAIN_SCHEMAS` — Ученик работает сам. `test_brain_is_read_and_not_invented` | — |
+| A25 | SYNTHETIC_PASS | Журнал: последняя попытка, та же причина в третий раз BLOCKED, закрытие только с доказательством. `test_ledger_stops_the_same_reason_and_needs_evidence` | — |
+
+### UC01–UC30
+
+| ID | Статус | Доказательство |
+|---|---|---|
+| UC01 | OPEN | Контрольный документ с вопросами по странице этой веткой не собирался |
+| UC02 | OPEN | `test_capture.py` сохраняет кадр и не читает картинку. Чужое окно и пауза живьём не доказаны |
+| UC03 | OPEN | Заметки есть у зоны интерфейса. Разные «это» и поправка этой веткой не закрывались |
+| UC04 | OPEN | `test_voice.py`. Живой голос с перебиванием и замером задержки не снимался |
+| UC05 | SYNTHETIC_PASS | См. строку зоны |
+| UC06 | SYNTHETIC_PASS | `test_coursebook.py`: покрытие, продолжение, закрытая часть не complete |
+| UC07 | OPEN | Несколько версий одного знания с provenance обеих позиций нет |
+| UC08 | SYNTHETIC_PASS | `test_practice_jail.py`, `test_isolation.py` |
+| UC09 | SYNTHETIC_PASS локально; независимый оценщик BLOCKED | Сравнение baseline и навыка без модели. `test_practice_jail.py` |
+| UC10 | SYNTHETIC_PASS | `test_agents.py` |
+| UC11 | SYNTHETIC_PASS | Поддельное одобрение и отзыв не меняют файлы. `test_agents.py` |
+| UC12 | SYNTHETIC_PASS | `test_phone_grant.py` |
+| UC13 | SYNTHETIC_PASS | См. зону ядра: `recover_tasks`, повтор аренды. Эта ветка не трогала |
+| UC14 | OPEN | Платных вызовов нет, cap=0. Полный разбор 401/429/503 по всем путям не делался |
+| UC15 | OPEN | Вызов другим агентом с пагинацией и правами raw/derived не доказан |
+| UC16 | OPEN | Сквозной путь кабинет → Telegram → VS Code с одним task id нет |
+| UC17 | SYNTHETIC_PASS логики; живое посещение BLOCKED | См. строку зоны |
+| UC18 | OPEN | Чистая установка — зона сборки, не эта ветка |
+| UC19 | SYNTHETIC_PASS логики; живой аккаунт BLOCKED | `test_coursebook.py`: две школы, стоп-урок, без скачивания |
+| UC20 | OPEN | Микрофон конференции и запрет класть TTS в знания этой веткой не закрыты |
+| UC21 | SYNTHETIC_PASS части; живая пара BLOCKED | `test_telegram_bot.py`, `test_phone_grant.py`. Чужой user_id не пишет |
+| UC22 | SYNTHETIC_PASS | См. зону подключения: `probes/check-mcp-clients.py` |
+| UC23 | SYNTHETIC_PASS | См. зону ядра: `test_backup.py` |
+| UC24 | OPEN | Перенос на другой экземпляр не делался |
+| UC25 | SYNTHETIC_PASS | См. зону ядра: подпись через cryptography и откат миграции |
+| UC26 | OPEN | Длительное занятие на слабом ПК не измерялось. Порог профиля — зона ядра, G7 |
+| UC27 | SYNTHETIC_PASS | См. зону интерфейса: `test_passport_ui.py` |
+| UC28 | SYNTHETIC_PASS | См. зону ядра: `test_core_security.py`. Песочница — `test_isolation.py` |
+| UC29 | OPEN | Баланс провайдера не читался: платного API нет |
+| UC30 | OPEN | Самостоятельная установка и живой урок в VS Code, кабинете и Telegram не проводились. Часть подключения — зона подключения |
+
+### TG-A1–A8
+
+| ID | Статус | Доказательство |
+|---|---|---|
+| TG-A1 | SYNTHETIC_PASS входа в коде; живой аккаунт BLOCKED | `test_shtirlits_login.py`: без программы Штирлица вход не идёт, симлинк не читается, сессия открытым текстом не пишется |
+| TG-A2 | SYNTHETIC_PASS | Новый канал в папке сам не добавляется. `test_new_folder_channel_is_not_added_silently` |
+| TG-A3 | SYNTHETIC_PASS логики; живая группа BLOCKED | См. строку зоны. Канал и группа с одним номером не смешиваются |
+| TG-A4 | SYNTHETIC_PASS | Повтор, правка, FloodWait и остановка. `test_ingest_dedup_edit_and_model_gate`, `test_flood_stops_and_does_not_send` |
+| TG-A5 | SYNTHETIC_PASS запрета отправки; согласие всех участников живьём BLOCKED | `send` в плане отвергается. Модель не получает текст канала без отдельного права |
+| TG-A6 | BLOCKED | Фраза «изучи канал» не выдумывает чтение. Живого результата в VS Code нет. `test_study_phrase_does_not_invent_a_live_read` |
+| TG-A7 | SYNTHETIC_PASS | Чтение идёт отдельным профилем. Файлы Штирлица эта ветка не меняла |
+| TG-A8 | BLOCKED | Нет отдельной чистой Windows и macOS с разрешённым учебным маршрутом в этом прогоне |

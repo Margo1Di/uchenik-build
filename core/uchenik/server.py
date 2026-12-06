@@ -124,7 +124,13 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(403 if role else 401, {"error": "Папку выбирает только окно Ученика."})
                 return False
             return True
-        human_only = path in {"/v1/settings", "/v1/connect", "/v1/backup"} or path.startswith("/v1/human-approval") or path.startswith("/v1/runtime")
+        human_only = (
+            path in {"/v1/settings", "/v1/connect", "/v1/backup"}
+            or path.startswith("/v1/human-approval")
+            or path.startswith("/v1/runtime")
+            or path in {"/v1/webinar/plan", "/v1/ledger"}
+            or "/revoke" in path
+        )
         if human_only:
             if role != "human":
                 self._send(403 if role else 401, {"error": "Это действие доступно только из окна Ученика."})

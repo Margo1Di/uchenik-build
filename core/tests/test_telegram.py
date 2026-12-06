@@ -187,6 +187,17 @@ class TelegramReadTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             set_plan({"consent_read": True, "mode": "once", "rights": _allow(), "peers": [{"id": "4", "kind": "user", "title": "Я"}]})
         with self.assertRaises(ValueError):
+            set_plan({"consent_read": True, "mode": "once", "rights": _allow(), "peers": [{"id": "8", "kind": "bot", "title": "Бот"}]})
+        with self.assertRaises(ValueError):
+            set_plan(
+                {
+                    "consent_read": True,
+                    "mode": "once",
+                    "rights": _allow(),
+                    "qualified_groups": [{"id": "9", "kind": "bot", "qualified": True, "participants_ok": True, "content_ok": True}],
+                }
+            )
+        with self.assertRaises(ValueError):
             set_plan(
                 {
                     "consent_read": True,
