@@ -33,13 +33,24 @@ def key() -> str:
 
 def channel(challenge_id: str, nonce: str, digest: str, version: int) -> dict:
     info = json.loads(address_file().read_text(encoding="utf-8"))
-    if info.get("kind") == "unix":
+    if info.get("kind") == "unix" and hasattr(socket, "AF_UNIX"):
         sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         sock.connect(info["path"])
     else:
-        sock = socket.socket()
-        sock.connect(("127.0.0.1", info["port"]))
-    sock.sendall(json.dumps({"challenge_id": challenge_id, "nonce": nonce, "digest": digest, "version": version}).encode() + b"\n")
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        sock.connect((info.get("host") or "127.0.0.1", int(info["port"])))
+    sock.sendall(
+        json.dumps(
+            {
+                "challenge_id": challenge_id,
+                "nonce": nonce,
+                "digest": digest,
+                "version": version,
+                "secret": info.get("secret") or "",
+            }
+        ).encode()
+        + b"\n"
+    )
     raw = b""
     while b"\n" not in raw:
         raw += sock.recv(1024)

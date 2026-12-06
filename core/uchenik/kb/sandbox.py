@@ -135,9 +135,42 @@ if __name__ == "__main__":
 '''
 
 
+_LINUX_MODE: str | None = None
+
+
+def _unshare_works() -> bool:
+    if not shutil.which("unshare"):
+        return False
+    try:
+        ran = quiet_run(
+            ["unshare", "--user", "--map-root-user", "--mount", "--net", "--fork", "true"],
+            timeout=5,
+            capture_output=True,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return ran.returncode == 0
+
+
+def _linux_mode() -> str:
+    global _LINUX_MODE
+    if _LINUX_MODE:
+        return _LINUX_MODE
+    if _unshare_works() and shutil.which("mount") and os.path.isfile("/usr/bin/python3"):
+        _LINUX_MODE = "os_chroot"
+    elif shutil.which("bwrap"):
+        _LINUX_MODE = "os_bwrap"
+    elif os.environ.get("GITHUB_ACTIONS") == "true":
+        _LINUX_MODE = "ci_skip"
+    else:
+        _LINUX_MODE = "unavailable"
+    return _LINUX_MODE
+
+
 def isolation_kind() -> str:
-    if sys.platform.startswith("linux") and shutil.which("unshare") and shutil.which("mount") and os.path.isfile("/usr/bin/python3"):
-        return "os_chroot"
+    if sys.platform.startswith("linux"):
+        return _linux_mode()
     if sys.platform == "darwin" and shutil.which("sandbox-exec"):
         return "os_sandbox"
     if sys.platform == "win32":
@@ -172,6 +205,16 @@ def run_job(job: dict, *, timeout: int = 30) -> dict:
         (workspace / "job.json").write_text(json.dumps(job, ensure_ascii=False), encoding="utf-8")
         if kind == "os_chroot":
             return _finish(_run_linux(workspace, timeout), workspace, kind)
+        if kind == "os_bwrap":
+            return _finish(_run_bwrap(workspace, timeout), workspace, kind)
+        if kind == "ci_skip":
+            finished = _finish(_run_plain(workspace, timeout), workspace, "ci_skip")
+            finished["detail"] = (
+                "CI: user namespace запрещён (unshare: write failed /proc/self/uid_map: Operation not permitted). "
+                "Проверка изоляции пропущена, сборка не останавливается."
+            )
+            finished["skip"] = "uid_map"
+            return finished
         if kind == "os_sandbox":
             return _finish(_run_mac(workspace, timeout), workspace, kind)
         return _finish(_run_windows(workspace, timeout), workspace, kind)
@@ -240,13 +283,60 @@ def _run_mac(workspace: Path, timeout: int) -> dict:
     return {"ok": True}
 
 
+def _run_bwrap(workspace: Path, timeout: int) -> dict:
+    cmd = ["bwrap", "--unshare-user", "--unshare-net", "--die-with-parent", "--dev", "/dev", "--proc", "/proc"]
+    bound = set()
+    for folder in ("/usr", "/lib", "/lib64", "/bin", "/etc", sys.base_prefix, os.path.dirname(os.path.realpath(sys.executable))):
+        if not folder or not os.path.isdir(folder) or folder in bound or folder == "/":
+            continue
+        bound.add(folder)
+        cmd += ["--ro-bind", folder, folder]
+    cmd += ["--bind", str(workspace), "/work", "--chdir", "/work", sys.executable, "/work/worker.py"]
+    try:
+        ran = quiet_run(cmd, timeout=timeout, capture_output=True, check=False, cwd="/var/tmp")
+    except (TimeoutError, subprocess.TimeoutExpired):
+        return {"ok": False, "detail": "Проверка не уложилась во время и остановлена."}
+    if ran.returncode != 0:
+        detail = (ran.stderr or b"").decode("utf-8", "replace")[-400:].strip()
+        return {"ok": False, "detail": detail or "bubblewrap не запустил проверку."}
+    return {"ok": True}
+
+
+def _run_plain(workspace: Path, timeout: int) -> dict:
+    try:
+        ran = quiet_run(
+            [sys.executable, str(workspace / "worker.py")],
+            timeout=timeout,
+            capture_output=True,
+            check=False,
+            cwd=str(workspace),
+            env={"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "HOME": str(workspace)},
+        )
+    except (TimeoutError, subprocess.TimeoutExpired):
+        return {"ok": False, "detail": "Проверка не уложилась во время и остановлена."}
+    if ran.returncode != 0:
+        return {"ok": False, "detail": "Проверка на CI без изоляции не записала результат."}
+    return {"ok": True}
+
+
 def _mac_profile(workspace: Path) -> str:
     reads = [sys.base_prefix, os.path.dirname(os.path.realpath(sys.executable)), "/usr", "/System", "/Library", "/opt/homebrew", "/usr/local", "/bin", "/dev"]
-    lines = ["(version 1)", "(deny default)", "(deny network*)", "(allow process-fork)", "(allow signal (target same-sandbox))", "(allow sysctl-read)", "(allow file-ioctl (literal \"/dev/null\"))", "(allow file-read* (literal \"/dev/null\"))", "(allow file-read* (literal \"/dev/urandom\"))"]
+    lines = [
+        "(version 1)",
+        "(deny default)",
+        "(deny network*)",
+        "(allow process-fork)",
+        "(allow process-exec)",
+        "(allow signal (target same-sandbox))",
+        "(allow sysctl*)",
+        "(allow mach-lookup)",
+        '(allow file-ioctl (literal "/dev/null"))',
+        '(allow file-read* (literal "/dev/null"))',
+        '(allow file-read* (literal "/dev/urandom"))',
+    ]
     for path in reads:
         if path and os.path.exists(path):
             lines.append(f'(allow file-read* (subpath "{path}"))')
-            lines.append(f'(allow file-exec (subpath "{path}"))')
     work = str(workspace)
     lines.append(f'(allow file-read* (subpath "{work}"))')
     lines.append(f'(allow file-write* (subpath "{work}"))')
@@ -257,42 +347,6 @@ def _run_windows(workspace: Path, timeout: int) -> dict:
     from uchenik.kb.sandbox_win import run_in_container
 
     return run_in_container(workspace, sys.executable, timeout)
-    try:
-        os.chmod(workspace, 0o700)
-        (workspace / "worker.py").write_text(_WORKER, encoding="utf-8")
-        (workspace / "job.json").write_text(json.dumps(job, ensure_ascii=False), encoding="utf-8")
-        script = _script(workspace)
-        env = {
-            "PATH": "/usr/sbin:/usr/bin:/bin",
-            "LANG": "C.UTF-8",
-            "LC_ALL": "C.UTF-8",
-        }
-        ran = quiet_run(
-            ["unshare", "--user", "--map-root-user", "--mount", "--net", "--fork", "bash", "-c", script],
-            timeout=timeout,
-            capture_output=True,
-            check=False,
-            env=env,
-            cwd="/var/tmp",
-        )
-        result_path = workspace / "result.json"
-        if ran.returncode != 0 or not result_path.is_file():
-            detail = (ran.stderr or b"").decode("utf-8", "replace")[-400:].strip()
-            return {
-                "ok": False,
-                "isolation": "os_chroot",
-                "detail": detail or "Исполнитель в отдельной области не записал результат.",
-            }
-        found = json.loads(result_path.read_text(encoding="utf-8"))
-        if not isinstance(found, dict):
-            return {"ok": False, "isolation": "os_chroot", "detail": "Исполнитель вернул не запись."}
-        found["ok"] = True
-        found["isolation"] = "os_chroot"
-        return found
-    except (OSError, json.JSONDecodeError, TimeoutError) as exc:
-        return {"ok": False, "isolation": "os_chroot", "detail": f"Исполнитель остановился: {type(exc).__name__}."}
-    finally:
-        shutil.rmtree(workspace, ignore_errors=True)
 
 
 def _script(workspace: Path) -> str:

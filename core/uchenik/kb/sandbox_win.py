@@ -36,7 +36,7 @@ def _run(workspace: Path, python: str, timeout: int) -> dict:
         wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.LPCWSTR,
         ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(ctypes.c_void_p),
     ]
-    userenv.CreateAppContainerProfile.restype = ctypes.HRESULT
+    userenv.CreateAppContainerProfile.restype = ctypes.c_long
     userenv.DeriveAppContainerSidFromAppContainerName.argtypes = [wintypes.LPCWSTR, ctypes.POINTER(ctypes.c_void_p)]
     userenv.DeriveAppContainerSidFromAppContainerName.restype = wintypes.BOOL
     advapi32.ConvertSidToStringSidW.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_wchar_p)]
@@ -46,10 +46,17 @@ def _run(workspace: Path, python: str, timeout: int) -> dict:
 
     sid = ctypes.c_void_p()
     name = "UchenikPractice"
-    hr = userenv.CreateAppContainerProfile(name, name, "Практика Ученика", None, 0, ctypes.byref(sid))
-    if hr == -2147024713 or ctypes.get_last_error() == 183:  # already exists
+    already = 0x800700B7  # HRESULT -2147024713, профиль уже есть
+    try:
+        hr = int(userenv.CreateAppContainerProfile(name, name, "Практика Ученика", None, 0, ctypes.byref(sid)))
+    except OSError as exc:
+        hr = int(getattr(exc, "winerror", 0) or 0)
+    if hr < 0:
+        hr = hr & 0xFFFFFFFF
+    if hr == already:
+        sid = ctypes.c_void_p()
         if not userenv.DeriveAppContainerSidFromAppContainerName(name, ctypes.byref(sid)):
-            raise OSError("не удалось открыть контейнер приложения")
+            raise OSError("не удалось открыть уже существующий контейнер приложения")
     elif hr != 0:
         raise OSError(f"контейнер приложения не создан ({hr})")
     text = ctypes.c_wchar_p()

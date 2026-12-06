@@ -31,6 +31,9 @@ jobs:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: core/requirements.txt
+      - name: Install bubblewrap when user namespaces are blocked
+        shell: bash
+        run: sudo apt-get update && sudo apt-get install -y bubblewrap
       - name: Test core without network calls
         shell: bash
         run: |

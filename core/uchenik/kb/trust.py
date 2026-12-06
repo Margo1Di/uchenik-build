@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import secrets
 import socket
 import threading
 from pathlib import Path
@@ -19,6 +20,7 @@ from uchenik.store import connect, now
 
 _lock = threading.Lock()
 _listeners: dict[str, dict] = {}
+_secrets: dict[str, str] = {}
 
 
 def submit(challenge_id: str, nonce: str, digest: str, version: int) -> dict:
@@ -105,24 +107,28 @@ def ensure_listener() -> dict:
     with _lock:
         if home in _listeners:
             return _address()
+        secret = secrets.token_urlsafe(24)
+        _secrets[home] = secret
         path = data_dir() / "approval.sock"
         try:
+            if not hasattr(socket, "AF_UNIX"):
+                raise AttributeError("AF_UNIX")
             if path.exists() or path.is_symlink():
                 path.unlink()
             sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
             sock.bind(str(path))
             os.chmod(path, 0o600)
             sock.listen(8)
-            kind = {"kind": "unix", "path": str(path)}
-        except OSError:
+            kind = {"kind": "unix", "path": str(path), "secret": secret}
+        except (OSError, AttributeError):
             sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
             sock.bind(("127.0.0.1", 0))
             sock.listen(8)
-            kind = {"kind": "tcp", "port": sock.getsockname()[1]}
+            kind = {"kind": "tcp", "host": "127.0.0.1", "port": sock.getsockname()[1], "secret": secret}
         sock.settimeout(1.0)
         (data_dir() / "approval.json").write_text(json.dumps(kind), encoding="utf-8")
         os.chmod(data_dir() / "approval.json", 0o600)
-        thread = threading.Thread(target=_serve, args=(sock,), name="uchenik-approval", daemon=True)
+        thread = threading.Thread(target=_serve, args=(sock, secret), name="uchenik-approval", daemon=True)
         thread.start()
         _listeners[home] = kind
         return kind
@@ -139,7 +145,7 @@ def _address() -> dict:
         return {}
 
 
-def _serve(sock: socket.socket) -> None:
+def _serve(sock: socket.socket, secret: str) -> None:
     while True:
         try:
             conn, _peer = sock.accept()
@@ -157,6 +163,8 @@ def _serve(sock: socket.socket) -> None:
                 raw += chunk
             try:
                 payload = json.loads(raw.decode("utf-8").strip() or "{}")
+                if payload.get("secret") != secret:
+                    raise KbError(403, "FORBIDDEN", "Подтверждение не из окна Ученика.")
                 submit(
                     str(payload.get("challenge_id") or ""),
                     str(payload.get("nonce") or ""),

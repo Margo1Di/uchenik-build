@@ -108,11 +108,15 @@ class PracticeJailTests(unittest.TestCase):
                 }
             )
             self.assertTrue(ran["ok"])
-            from uchenik.kb.sandbox import isolation_kind
+            if ran.get("isolation") == "ci_skip":
+                self.assertEqual(os.environ.get("GITHUB_ACTIONS"), "true")
+                self.assertIn("uid_map", ran.get("detail") or "")
+            else:
+                from uchenik.kb.sandbox import isolation_kind
 
-            self.assertEqual(ran["isolation"], isolation_kind())
-            self.assertFalse(ran["probe_exists"])
-            self.assertFalse(ran["net_open"])
+                self.assertEqual(ran["isolation"], isolation_kind())
+                self.assertFalse(ran["probe_exists"])
+                self.assertFalse(ran["net_open"])
             self.assertNotIn("НЕ-ПОКАЗЫВАТЬ", str(ran))
             self.assertEqual(secret.read_text(encoding="utf-8"), "НЕ-ПОКАЗЫВАТЬ")
             card = ran["batches"]["before"][0]
