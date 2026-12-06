@@ -211,11 +211,14 @@ class TelegramBotTests(unittest.TestCase):
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         port = server.server_address[1]
+        from uchenik.auth import token_for
+
+        human = {"Content-Type": "application/json", "Host": "127.0.0.1", "Authorization": "Bearer " + token_for("human")}
         try:
             request = Request(
                 f"http://127.0.0.1:{port}/v1/telegram",
                 data=json.dumps({"bot_token": TOKEN}).encode(),
-                headers={"Content-Type": "application/json", "Host": "127.0.0.1"},
+                headers=human,
                 method="POST",
             )
             with urlopen(request, timeout=5) as response:
@@ -225,7 +228,7 @@ class TelegramBotTests(unittest.TestCase):
             gone = Request(
                 f"http://127.0.0.1:{port}/v1/telegram",
                 data=json.dumps({"bot_clear": True}).encode(),
-                headers={"Content-Type": "application/json", "Host": "127.0.0.1"},
+                headers=human,
                 method="POST",
             )
             with urlopen(gone, timeout=5) as response:

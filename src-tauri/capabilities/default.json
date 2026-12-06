@@ -9,6 +9,7 @@
     "core:default",
     "dialog:default",
     "allow-pick-folder",
-    "allow-float-window"
+    "allow-float-window",
+    "allow-session"
   ]
 }

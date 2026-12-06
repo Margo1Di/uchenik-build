@@ -78,22 +78,38 @@ if (-not $exe) {
 }
 Write-Output "exe $($exe.FullName)"
 Start-Process -FilePath $exe.FullName | Out-Null
-$portFile = Join-Path $env:TEMP "uchenik-port.txt"
-$tokenFile = Join-Path $env:TEMP "uchenik-token.txt"
+function Get-UchenikRuntime {
+  $homes = @()
+  if ($env:UCHENIK_HOME) { $homes += $env:UCHENIK_HOME }
+  if ($env:APPDATA) { $homes += (Join-Path $env:APPDATA "Uchenik") }
+  foreach ($home in $homes) {
+    $metaPath = Join-Path $home "runtime\instance.json"
+    $tokenPath = Join-Path $home "runtime\human.token"
+    if ((Test-Path -LiteralPath $metaPath) -and (Test-Path -LiteralPath $tokenPath)) {
+      try {
+        $meta = Get-Content -LiteralPath $metaPath -Raw | ConvertFrom-Json
+        $secret = (Get-Content -LiteralPath $tokenPath -Raw).Trim()
+        return @{ port = [string]$meta.port; token = $secret; version = [string]$meta.version }
+      } catch { }
+    }
+  }
+  return $null
+}
 $health = $null
+$port = "8765"
 $token = ""
 $lastError = "NO_TOKEN"
 $deadline = (Get-Date).AddSeconds(45)
 while ((Get-Date) -lt $deadline) {
-  $port = "8765"
-  if (Test-Path $portFile) { $port = (Get-Content $portFile -Raw).Trim() }
-  if (Test-Path $tokenFile) {
-    $token = (Get-Content $tokenFile -Raw).Trim()
+  $runtime = Get-UchenikRuntime
+  if ($runtime) {
+    $port = $runtime.port
+    $token = $runtime.token
     $savedProxy = [System.Net.WebRequest]::DefaultWebProxy
     [System.Net.WebRequest]::DefaultWebProxy = $null
     try {
-      $health = Invoke-RestMethod -Uri "http://127.0.0.1:${port}/health" -TimeoutSec 5
-      if ($health.name -eq "uchenik" -and $health.token -eq $token) { break }
+      $health = Invoke-RestMethod -Uri "http://127.0.0.1:${port}/health" -Headers @{ Authorization = "Bearer $token" } -TimeoutSec 5
+      if ($health.name -eq "uchenik") { break }
       $lastError = "FOREIGN_CORE"
       $health = $null
     } catch {
@@ -110,7 +126,12 @@ if (-not $health) {
   Write-Output ("HEALTH_DOWN " + $lastError)
   exit 1
 }
-if ($health.name -ne "uchenik" -or $health.token -ne $token) {
+if ($health.PSObject.Properties.Name -contains "token") {
+  Write-Output "TOKEN_LEAK"
+  exit 1
+}
+$expected = (Get-Content -Raw "src-tauri\tauri.conf.json" | ConvertFrom-Json).version
+if ($health.name -ne "uchenik" -or $health.role -ne "human" -or $health.version -ne $expected) {
   Write-Output "FOREIGN_CORE"
   exit 1
 }
@@ -157,19 +178,19 @@ function Stop-UchenikApps {
   }
 }
 function Wait-Core {
-  $found = $false
   $deadline = (Get-Date).AddSeconds(40)
-  $portFile = Join-Path $env:TEMP "uchenik-port.txt"
-  $tokenFile = Join-Path $env:TEMP "uchenik-token.txt"
   while ((Get-Date) -lt $deadline) {
-    if ((Test-Path $portFile) -and (Test-Path $tokenFile)) {
-      $readyPort = (Get-Content $portFile -Raw).Trim()
-      $readyToken = (Get-Content $tokenFile -Raw).Trim()
+    $rt = Get-UchenikRuntime
+    if ($rt) {
       $savedProxy = [System.Net.WebRequest]::DefaultWebProxy
       [System.Net.WebRequest]::DefaultWebProxy = $null
       try {
-        $ready = Invoke-RestMethod -Uri "http://127.0.0.1:${readyPort}/health" -TimeoutSec 4
-        if ($ready.name -eq "uchenik" -and $ready.token -eq $readyToken) { $found = $true; break }
+        $ready = Invoke-RestMethod -Uri "http://127.0.0.1:$($rt.port)/health" -Headers @{ Authorization = "Bearer $($rt.token)" } -TimeoutSec 4
+        if ($ready.name -eq "uchenik" -and $ready.role -eq "human") {
+          $script:port = $rt.port
+          $script:token = $rt.token
+          return $true
+        }
       } catch {
       } finally {
         [System.Net.WebRequest]::DefaultWebProxy = $savedProxy
@@ -177,15 +198,19 @@ function Wait-Core {
     }
     Start-Sleep -Seconds 2
   }
-  return $found
+  return $false
 }
 function Save-Page([string]$Page, [string]$FileName) {
   $portFile = Join-Path $env:TEMP "uchenik-port.txt"
   $tokenFile = Join-Path $env:TEMP "uchenik-token.txt"
+  $metaFiles = @()
+  if ($env:UCHENIK_HOME) { $metaFiles += (Join-Path $env:UCHENIK_HOME "runtime\instance.json") }
+  if ($env:APPDATA) { $metaFiles += (Join-Path $env:APPDATA "Uchenik\runtime\instance.json") }
   $up = $false
   foreach ($attempt in 1, 2) {
     Stop-UchenikApps
     Remove-Item -LiteralPath $portFile, $tokenFile -ErrorAction SilentlyContinue
+    foreach ($m in $metaFiles) { Remove-Item -LiteralPath $m -ErrorAction SilentlyContinue }
     Start-Sleep -Seconds 2
     $env:UCHENIK_START_PAGE = $Page
     Start-Process -FilePath $exe.FullName | Out-Null
@@ -233,17 +258,15 @@ function Get-WindowTitles {
 }
 $before = Get-WindowTitles
 $start = @{ start = $true } | ConvertTo-Json -Compress
-$listenPort = "8765"
-$listenFile = Join-Path $env:TEMP "uchenik-port.txt"
-if (Test-Path $listenFile) { $listenPort = (Get-Content $listenFile -Raw).Trim() }
-Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:${listenPort}/v1/webinar" -ContentType application/json -Body $start | Out-Null
-Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:${listenPort}/v1/capture" -ContentType application/json -Body $start | Out-Null
+$auth = @{ Authorization = "Bearer $token" }
+Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:${port}/v1/webinar" -Headers $auth -ContentType application/json -Body $start | Out-Null
+Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:${port}/v1/capture" -Headers $auth -ContentType application/json -Body $start | Out-Null
 Start-Sleep -Seconds 60
 $after = Get-WindowTitles
 $stop = @{ stop = $true } | ConvertTo-Json -Compress
 $finish = @{ text = " " } | ConvertTo-Json -Compress
-Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:${listenPort}/v1/webinar" -ContentType application/json -Body $finish | Out-Null
-Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:${listenPort}/v1/capture" -ContentType application/json -Body $stop | Out-Null
+Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:${port}/v1/webinar" -Headers $auth -ContentType application/json -Body $finish | Out-Null
+Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:${port}/v1/capture" -Headers $auth -ContentType application/json -Body $stop | Out-Null
 $bad = "powershell","cmd","python","ffmpeg","conhost","WindowsTerminal"
 $fresh = @()
 foreach ($row in $after) {
@@ -269,8 +292,32 @@ $window = Get-Process -Name "uchenik" -ErrorAction SilentlyContinue | Select-Obj
 if ($window) {
   $window.CloseMainWindow() | Out-Null
   Start-Sleep -Seconds 3
-  if (-not $window.HasExited) { Stop-Process -Id $window.Id -Force }
 }
+try {
+  $still = Invoke-RestMethod -Uri "http://127.0.0.1:${port}/health" -Headers @{ Authorization = "Bearer $token" } -TimeoutSec 8
+} catch {
+  Write-Output "KERNEL_DIED"
+  exit 1
+}
+if ($still.version -ne $expected) {
+  Write-Output "VERSION_LOST"
+  exit 1
+}
+$cores = @(Get-Process | Where-Object { $_.ProcessName -like "uchenik-core*" })
+# Одно ядро. Сборка PyInstaller onefile показывает его двумя процессами, не десятком.
+if ($cores.Count -lt 1 -or $cores.Count -gt 2) {
+  Write-Output ("CORE_COUNT " + $cores.Count)
+  exit 1
+}
+$bye = @{ confirmation = $true } | ConvertTo-Json -Compress
+try {
+  Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:${port}/v1/runtime/stop" -Headers @{ Authorization = "Bearer $token" } -ContentType application/json -Body $bye | Out-Null
+} catch {
+  Write-Output "STOP_FAILED"
+  exit 1
+}
+Start-Sleep -Seconds 2
+Get-Process | Where-Object { $_.ProcessName -like "uchenik*" } | Stop-Process -Force -ErrorAction SilentlyContinue
 Start-Sleep -Seconds 2
 $left = @(Get-Process | Where-Object { $_.ProcessName -like "uchenik*" })
 if ($left.Count -gt 0) {

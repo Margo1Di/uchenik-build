@@ -6,6 +6,7 @@ import stat
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from uchenik.os_vault import VaultError, vault
 from uchenik.paths import data_dir
 
 
@@ -15,6 +16,13 @@ def _settings_path() -> Path:
 
 def _key_path() -> Path:
     return data_dir() / "provider.key"
+
+
+def _forget_key_file() -> None:
+    path = _key_path()
+    if path.is_symlink() or not path.exists():
+        return
+    path.unlink()
 
 
 def _write_private(path: Path, payload: bytes) -> None:
@@ -65,7 +73,8 @@ def load_public() -> dict:
                 raw["model"] = found["model"]
             if isinstance(found.get("seller"), str):
                 raw["seller"] = found["seller"]
-    raw["key_set"] = _key_path().is_file() and not _key_path().is_symlink() and _key_path().stat().st_size > 0
+    raw["key_set"] = bool(read_key())
+    raw["key_storage"] = "os" if raw["key_set"] else "none"
     raw["sellers"] = [{"id": key, "title": title} for key, title, _url in SELLERS]
     try:
         from uchenik.mind import route_label
@@ -83,13 +92,29 @@ def load_public() -> dict:
 
 
 def read_key() -> str:
+    try:
+        stored = vault().get("api_key") or ""
+    except VaultError:
+        stored = ""
+    if stored:
+        _forget_key_file()
+        return stored
     path = _key_path()
     if not path.is_file() or path.is_symlink():
         return ""
     try:
-        return path.read_text(encoding="utf-8").strip()
+        text = path.read_text(encoding="utf-8").strip()
     except OSError:
         return ""
+    if not text:
+        _forget_key_file()
+        return ""
+    try:
+        vault().set("api_key", text)
+    except VaultError:
+        return ""
+    _forget_key_file()
+    return text
 
 
 def validate_base_url(value: str) -> str:
@@ -125,11 +150,17 @@ def save_settings(*, base_url: str | None = None, model: str | None = None, api_
         ).encode("utf-8"),
     )
     if clear_key:
-        key_file = _key_path()
-        if key_file.exists() and not key_file.is_symlink():
-            key_file.unlink()
+        try:
+            vault().delete("api_key")
+        except VaultError:
+            pass
+        _forget_key_file()
     elif api_key is not None and api_key.strip():
-        _write_private(_key_path(), api_key.strip().encode("utf-8"))
+        try:
+            vault().set("api_key", api_key.strip())
+        except VaultError as exc:
+            raise ValueError("Ключ не сохранён: системное хранилище его не приняло. В файл он не записан.") from exc
+        _forget_key_file()
     return load_public()
 
 

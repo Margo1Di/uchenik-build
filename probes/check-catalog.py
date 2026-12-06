@@ -19,10 +19,29 @@ def core_port() -> str:
     return os.environ.get("UCHENIK_PORT", "8765")
 
 
+def _token() -> str:
+    homes = []
+    if os.environ.get("UCHENIK_HOME"):
+        homes.append(Path(os.environ["UCHENIK_HOME"]))
+    if os.environ.get("APPDATA"):
+        homes.append(Path(os.environ["APPDATA"]) / "Uchenik")
+    homes.append(Path.home() / ".local" / "share" / "uchenik")
+    for home in homes:
+        path = home / "runtime" / "human.token"
+        if path.is_file():
+            return path.read_text(encoding="utf-8").strip()
+    return ""
+
+
 def main() -> int:
     url = sys.argv[1] if len(sys.argv) > 1 else f"http://127.0.0.1:{core_port()}/v1/program"
+    token = _token()
+    if not token:
+        print("CATALOG_NO_TOKEN")
+        return 1
+    request = urllib.request.Request(url, headers={"Authorization": "Bearer " + token, "Host": "127.0.0.1"})
     try:
-        with urllib.request.urlopen(url, timeout=8) as response:
+        with urllib.request.urlopen(request, timeout=8) as response:
             data = json.load(response)
     except Exception as exc:
         print(f"CATALOG_UNREACHABLE {exc.__class__.__name__}")

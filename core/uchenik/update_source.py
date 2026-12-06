@@ -15,6 +15,7 @@ import sys
 
 from uchenik import __version__
 from uchenik.paths import data_dir
+from uchenik.update_verify import verdict
 
 UPDATE_REPOSITORY = "Margo1Di/uchenik"
 INVITE = "Прими приглашение в кабинете"
@@ -148,34 +149,93 @@ def check_update() -> dict:
     }
 
 
+def _lesson_running() -> bool:
+    try:
+        from uchenik.capture import status as capture_status
+
+        return bool(capture_status().get("running"))
+    except Exception:
+        return False
+
+
+def _keep_previous(ready: Path, previous: Path) -> None:
+    if not ready.is_file() or ready.is_symlink():
+        return
+    previous.parent.mkdir(parents=True, exist_ok=True)
+    if previous.exists() and not previous.is_symlink():
+        previous.unlink()
+    shutil.copy2(ready, previous)
+
+
 def download_update() -> dict:
     found = check_update()
+    current = str(found.get("current") or __version__)
+    if _lesson_running():
+        return {"status": "failed", "summary": "Идёт занятие. Обновление начнётся после него.", "current": current}
     if found.get("status") != "completed" or not found.get("can_download"):
         return found
     tag = str(found.get("tag") or "")
     asset = str(found.get("asset") or "")
     if not _TAG_RE.fullmatch(tag) or asset != asset_name(version_from_tag(tag)):
-        return _invite(str(found.get("current") or __version__))
+        return _invite(current)
     folder = data_dir() / "updates"
     if folder.is_symlink():
-        return {"status": "failed", "summary": "Папка обновлений — ссылка, загрузка остановлена.", "current": found.get("current")}
-    folder.mkdir(parents=True, exist_ok=True)
-    target = folder / asset
-    if target.is_symlink():
-        return {"status": "failed", "summary": "Файл обновления — ссылка, загрузка остановлена.", "current": found.get("current")}
+        return {"status": "failed", "summary": "Папка обновлений — ссылка, загрузка остановлена.", "current": current}
+    staging = folder / "staging"
+    ready_dir = folder / "ready"
+    previous_dir = folder / "previous"
+    staging.mkdir(parents=True, exist_ok=True)
+    ready_dir.mkdir(parents=True, exist_ok=True)
+    target = staging / asset
+    sums = staging / "SHA256SUMS"
+    signature = staging / "SHA256SUMS.sig"
+    for path in (target, sums, signature):
+        if path.is_symlink():
+            return {"status": "failed", "summary": "Файл обновления — ссылка, загрузка остановлена.", "current": current}
     result = _run_gh(
-        ["release", "download", tag, "--repo", UPDATE_REPOSITORY, "--pattern", asset, "--dir", str(folder), "--clobber"],
+        ["release", "download", tag, "--repo", UPDATE_REPOSITORY, "--pattern", asset, "--dir", str(staging), "--clobber"],
         timeout=120,
     )
+    _run_gh(
+        ["release", "download", tag, "--repo", UPDATE_REPOSITORY, "--pattern", "SHA256SUMS", "--dir", str(staging), "--clobber"],
+        timeout=60,
+    )
+    _run_gh(
+        ["release", "download", tag, "--repo", UPDATE_REPOSITORY, "--pattern", "SHA256SUMS.sig", "--dir", str(staging), "--clobber"],
+        timeout=60,
+    )
     if result is None or result.returncode != 0 or not target.is_file() or target.is_symlink() or target.stat().st_size <= 0:
-        return _invite(str(found.get("current") or __version__))
+        return _invite(current)
     try:
-        target.resolve().relative_to(folder.resolve())
+        target.resolve().relative_to(staging.resolve())
     except ValueError:
-        return _invite(str(found.get("current") or __version__))
+        return _invite(current)
+    sums_text = sums.read_text(encoding="utf-8") if sums.is_file() and not sums.is_symlink() else ""
+    sig_bytes = signature.read_bytes() if signature.is_file() and not signature.is_symlink() else None
+    checked = verdict(target, asset, sums_text, sig_bytes)
+    ready = ready_dir / asset
+    if not checked["verified"]:
+        if target.exists() and not target.is_symlink():
+            target.unlink()
+        return {
+            "status": "failed",
+            "summary": "Подпись или хеш выпуска не сошлись. Файл не сохранён и программа его не запускает.",
+            "current": current,
+            "verified": False,
+            "hash_ok": checked["hash_ok"],
+            "signature": checked["signature"],
+            "ready_kept": ready.is_file(),
+        }
+    _keep_previous(ready, previous_dir / asset)
+    if ready.exists() and not ready.is_symlink():
+        ready.unlink()
+    shutil.move(str(target), ready)
     return {
         "status": "completed",
-        "summary": f"Файл сохранён: {target.name}. Поставьте его сами. Программа его не запускает.",
-        "current": found.get("current"),
-        "name": target.name,
+        "summary": f"Проверенный файл сохранён: {ready.name}. Поставьте его сами. Программа его не запускает.",
+        "current": current,
+        "name": ready.name,
+        "verified": True,
+        "hash_ok": True,
+        "signature": "ok",
     }

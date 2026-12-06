@@ -20,19 +20,37 @@ def core_base() -> str:
     return f"http://127.0.0.1:{port}"
 
 
+def _token() -> str:
+    homes = []
+    if os.environ.get("UCHENIK_HOME"):
+        homes.append(Path(os.environ["UCHENIK_HOME"]))
+    if os.environ.get("APPDATA"):
+        homes.append(Path(os.environ["APPDATA"]) / "Uchenik")
+    homes.append(Path.home() / ".local" / "share" / "uchenik")
+    for home in homes:
+        path = home / "runtime" / "human.token"
+        if path.is_file():
+            return path.read_text(encoding="utf-8").strip()
+    return ""
+
+
 def call(path: str, payload: dict) -> dict:
     data = json.dumps(payload).encode("utf-8")
     request = urllib.request.Request(
         core_base() + path,
         data=data,
-        headers={"Content-Type": "application/json"},
+        headers={"Content-Type": "application/json", "Authorization": "Bearer " + _token(), "Host": "127.0.0.1"},
     )
     with urllib.request.urlopen(request, timeout=60) as response:
         return json.loads(response.read().decode("utf-8"))
 
 
 def documents() -> list:
-    with urllib.request.urlopen(core_base() + "/v1/documents", timeout=20) as response:
+    request = urllib.request.Request(
+        core_base() + "/v1/documents",
+        headers={"Authorization": "Bearer " + _token(), "Host": "127.0.0.1"},
+    )
+    with urllib.request.urlopen(request, timeout=20) as response:
         payload = json.loads(response.read().decode("utf-8"))
     if isinstance(payload, dict):
         return payload.get("documents") or payload.get("items") or []

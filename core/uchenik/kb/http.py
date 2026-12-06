@@ -186,8 +186,8 @@ def _known(path: str) -> bool:
 
 
 def _actor(handler) -> str:
-    raw = (handler.headers.get("X-Uchenik-Actor") or "human").strip().lower()
-    return raw if raw in {"human", "machine"} else "human"
+    # Право человека даёт только секрет окна. Заголовок роли не читается.
+    return "human" if getattr(handler, "uchenik_role", "") == "human" else "machine"
 
 
 def _first(query: dict, name: str) -> str:

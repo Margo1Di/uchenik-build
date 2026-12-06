@@ -1,0 +1,124 @@
+"""Версии схемы. Неудачный шаг откатывается и номер не растёт."""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import datetime, timezone
+
+from uchenik.kb.schema import SCHEMA
+
+DOCUMENTS_SQL = """
+CREATE TABLE IF NOT EXISTS documents (
+  id INTEGER PRIMARY KEY,
+  source TEXT NOT NULL,
+  title TEXT NOT NULL,
+  body TEXT NOT NULL,
+  sha256 TEXT NOT NULL,
+  created_utc TEXT NOT NULL
+);
+CREATE VIRTUAL TABLE IF NOT EXISTS documents_fts USING fts5(
+  title, body, source, content='documents', content_rowid='id'
+);
+CREATE TABLE IF NOT EXISTS tasks (
+  id TEXT PRIMARY KEY,
+  intent TEXT NOT NULL,
+  status TEXT NOT NULL,
+  summary TEXT NOT NULL,
+  detail TEXT NOT NULL,
+  created_utc TEXT NOT NULL,
+  updated_utc TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS turns (
+  id INTEGER PRIMARY KEY,
+  role TEXT NOT NULL,
+  body TEXT NOT NULL,
+  model_called INTEGER NOT NULL,
+  created_utc TEXT NOT NULL
+);
+"""
+
+LATEST = 2
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def _v1(db: sqlite3.Connection) -> None:
+    db.executescript(DOCUMENTS_SQL)
+    db.executescript(SCHEMA)
+
+
+def _v2(db: sqlite3.Connection) -> None:
+    db.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS schema_events (
+          id INTEGER PRIMARY KEY,
+          stream TEXT NOT NULL,
+          seq INTEGER NOT NULL,
+          kind TEXT NOT NULL,
+          body TEXT NOT NULL,
+          created_utc TEXT NOT NULL,
+          UNIQUE(stream, seq)
+        );
+        CREATE TABLE IF NOT EXISTS path_grants (
+          id TEXT PRIMARY KEY,
+          path TEXT NOT NULL,
+          created_utc TEXT NOT NULL
+        );
+        """
+    )
+    columns = {row[1] for row in db.execute("PRAGMA table_info(tasks)")}
+    if "lease_owner" not in columns:
+        db.execute("ALTER TABLE tasks ADD COLUMN lease_owner TEXT")
+    if "lease_until" not in columns:
+        db.execute("ALTER TABLE tasks ADD COLUMN lease_until TEXT")
+
+
+STEPS: list[tuple[int, str, object]] = [
+    (1, "documents-and-knowledge", _v1),
+    (2, "events-grants-lease", _v2),
+]
+
+
+def current_version(db: sqlite3.Connection) -> int:
+    row = db.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='schema_migrations'"
+    ).fetchone()
+    if row is None:
+        return 0
+    found = db.execute("SELECT COALESCE(MAX(version), 0) FROM schema_migrations").fetchone()
+    return int(found[0] if found else 0)
+
+
+def migrate(db: sqlite3.Connection, steps: list[tuple[int, str, object]] | None = None) -> int:
+    chosen = STEPS if steps is None else steps
+    db.execute("PRAGMA foreign_keys=ON")
+    db.execute(
+        """
+        CREATE TABLE IF NOT EXISTS schema_migrations (
+          version INTEGER PRIMARY KEY,
+          name TEXT NOT NULL,
+          applied_utc TEXT NOT NULL
+        )
+        """
+    )
+    db.commit()
+    applied = current_version(db)
+    for version, name, step in chosen:
+        if version <= applied:
+            continue
+        if version != applied + 1:
+            raise sqlite3.DatabaseError(f"пропущена версия схемы {applied + 1}")
+        try:
+            step(db)
+            db.execute(
+                "INSERT INTO schema_migrations(version, name, applied_utc) VALUES (?,?,?)",
+                (version, name, _now()),
+            )
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
+        applied = version
+    return applied

@@ -29,20 +29,25 @@ class BackupTests(unittest.TestCase):
         (frames / "telegram.api").write_text("not-a-frame", encoding="utf-8")
         made = create_backup()
         self.assertEqual(made["status"], "completed")
+        self.assertEqual(made["integrity"], "ok")
         names = list_backups()["backups"]
         self.assertIn(made["name"], names)
-        data_dir().joinpath("uchenik.sqlite").write_bytes(b"replaced")
+        live = data_dir() / "uchenik.sqlite"
+        live.write_bytes(b"replaced")
         (data_dir() / "captures" / "urok-1.png").unlink()
         restored = restore_backup(made["name"])
         self.assertEqual(restored["status"], "completed")
-        db = connect()
-        note = db.execute("SELECT note FROM marker").fetchone()[0]
-        db.close()
+        self.assertFalse(restored["live_replaced"])
+        self.assertEqual(live.read_bytes(), b"replaced")
+        opened = __import__("sqlite3").connect(data_dir() / "instances" / restored["instance_id"] / "uchenik.sqlite")
+        note = opened.execute("SELECT note FROM marker").fetchone()[0]
+        opened.close()
         self.assertEqual(note, "занятие-порог")
-        self.assertEqual((data_dir() / "captures" / "urok-1.png").read_bytes(), b"\x89PNG-frame")
+        self.assertEqual((data_dir() / "instances" / restored["instance_id"] / "captures" / "urok-1.png").read_bytes(), b"\x89PNG-frame")
         self.assertFalse((data_dir() / "backups" / "provider.key").exists())
         copied = list((data_dir() / "backups").glob("uchenik-*-frames/*"))
         self.assertEqual([path.name for path in copied], ["urok-1.png"])
+        self.assertNotIn(b"secret-key", (data_dir() / "backups" / made["name"].replace(".sqlite", ".manifest.json")).read_bytes())
         self.assertEqual(restore_backup("../provider.key")["status"], "failed")
 
 
