@@ -46,7 +46,6 @@ CLIENTS = (
 def main() -> int:
     home = Path(tempfile.mkdtemp(prefix="uchenik-clients-"))
     system = "Windows" if os.name == "nt" else ("Darwin" if sys.platform == "darwin" else "Linux")
-    _plant(home, system)
     os.environ["HOME"] = str(home)
     os.environ["USERPROFILE"] = str(home)
     os.environ["UCHENIK_HOME"] = str(home / "data")
@@ -54,6 +53,7 @@ def main() -> int:
     if system == "Windows":
         os.environ["APPDATA"] = str(home / "AppData" / "Roaming")
         os.environ["LOCALAPPDATA"] = str(home / "AppData" / "Local")
+    _plant(home, system)
     for app_id in CLIENTS:
         prepared = handle_request({"id": app_id}, home, system)
         if prepared.get("status") != "needs_confirm":
