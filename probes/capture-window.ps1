@@ -283,15 +283,33 @@ function Get-WindowTitles {
 }
 $before = Get-WindowTitles
 $start = @{ start = $true } | ConvertTo-Json -Compress
-$auth = @{ Authorization = "Bearer $token" }
-Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:${port}/v1/webinar" -Headers $auth -ContentType application/json -Body $start | Out-Null
-Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:${port}/v1/capture" -Headers $auth -ContentType application/json -Body $start | Out-Null
+function Send-Local([string]$Path, [string]$Body) {
+  $uri = "http://127.0.0.1:${port}$Path"
+  $point = [System.Net.ServicePointManager]::FindServicePoint($uri)
+  $point.ConnectionLeaseTimeout = 1
+  $point.MaxIdleTime = 1
+  $last = "no reply"
+  foreach ($attempt in 1, 2, 3) {
+    try {
+      Invoke-RestMethod -Method Post -Uri $uri -Headers @{ Authorization = "Bearer $token"; Connection = "close" } -ContentType application/json -Body $Body -TimeoutSec 30 | Out-Null
+      return
+    } catch {
+      $last = $_.Exception.Message
+      if ($last.Length -gt 160) { $last = $last.Substring(0, 160) }
+      Start-Sleep -Seconds 2
+    }
+  }
+  Write-Output ("API_DOWN " + $Path + " " + $last)
+  exit 1
+}
+Send-Local "/v1/webinar" $start
+Send-Local "/v1/capture" $start
 Start-Sleep -Seconds 60
 $after = Get-WindowTitles
 $stop = @{ stop = $true } | ConvertTo-Json -Compress
 $finish = @{ text = " " } | ConvertTo-Json -Compress
-Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:${port}/v1/webinar" -Headers $auth -ContentType application/json -Body $finish | Out-Null
-Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:${port}/v1/capture" -Headers $auth -ContentType application/json -Body $stop | Out-Null
+Send-Local "/v1/webinar" $finish
+Send-Local "/v1/capture" $stop
 $bad = "powershell","cmd","python","ffmpeg","conhost","WindowsTerminal"
 $fresh = @()
 foreach ($row in $after) {
