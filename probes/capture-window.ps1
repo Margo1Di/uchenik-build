@@ -147,16 +147,18 @@ if ((Get-Item $out).Length -lt 20000) {
   exit 1
 }
 function Stop-UchenikApps {
-  Get-CimInstance Win32_Process | ForEach-Object {
-    if ($_.Name -notmatch "uchenik") { return }
-    $cmd = $_.CommandLine
-    if ($cmd -and ($cmd -match "(?i)(^|\s)mcp(\s|$)")) { return }
-    if ($_.Name -match "mcp") { return }
-    Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue
+  for ($round = 0; $round -lt 8; $round++) {
+    $ids = @(Get-CimInstance Win32_Process | Where-Object {
+      $_.Name -match "uchenik" -and $_.Name -notmatch "mcp" -and -not ($_.CommandLine -and $_.CommandLine -match "(?i)(^|\s)mcp(\s|$)")
+    } | Select-Object -ExpandProperty ProcessId)
+    if ($ids.Count -eq 0) { return }
+    foreach ($id in $ids) { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue }
+    Start-Sleep -Seconds 1
   }
 }
 function Wait-Core {
-  $deadline = (Get-Date).AddSeconds(30)
+  $found = $false
+  $deadline = (Get-Date).AddSeconds(40)
   $portFile = Join-Path $env:TEMP "uchenik-port.txt"
   $tokenFile = Join-Path $env:TEMP "uchenik-token.txt"
   while ((Get-Date) -lt $deadline) {
@@ -167,7 +169,7 @@ function Wait-Core {
       [System.Net.WebRequest]::DefaultWebProxy = $null
       try {
         $ready = Invoke-RestMethod -Uri "http://127.0.0.1:${readyPort}/health" -TimeoutSec 4
-        if ($ready.name -eq "uchenik" -and $ready.token -eq $readyToken) { return $true }
+        if ($ready.name -eq "uchenik" -and $ready.token -eq $readyToken) { $found = $true; break }
       } catch {
       } finally {
         [System.Net.WebRequest]::DefaultWebProxy = $savedProxy
@@ -175,16 +177,21 @@ function Wait-Core {
     }
     Start-Sleep -Seconds 2
   }
-  return $false
+  return $found
 }
-Stop-UchenikApps
-Start-Sleep -Seconds 1
 function Save-Page([string]$Page, [string]$FileName) {
-  Stop-UchenikApps
-  Start-Sleep -Seconds 1
-  $env:UCHENIK_START_PAGE = $Page
-  Start-Process -FilePath $exe.FullName | Out-Null
-  if (-not (Wait-Core)) {
+  $portFile = Join-Path $env:TEMP "uchenik-port.txt"
+  $tokenFile = Join-Path $env:TEMP "uchenik-token.txt"
+  $up = $false
+  foreach ($attempt in 1, 2) {
+    Stop-UchenikApps
+    Remove-Item -LiteralPath $portFile, $tokenFile -ErrorAction SilentlyContinue
+    Start-Sleep -Seconds 2
+    $env:UCHENIK_START_PAGE = $Page
+    Start-Process -FilePath $exe.FullName | Out-Null
+    if (Wait-Core) { $up = $true; break }
+  }
+  if (-not $up) {
     Write-Output "HEALTH_DOWN $Page"
     exit 1
   }
