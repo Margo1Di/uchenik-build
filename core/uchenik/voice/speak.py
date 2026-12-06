@@ -9,6 +9,8 @@ import threading
 from pathlib import Path
 
 from uchenik.paths import data_dir
+from uchenik.winquiet import check_output as quiet_output
+from uchenik.winquiet import popen as quiet_popen
 
 _BACKEND = None
 _PROC: subprocess.Popen | None = None
@@ -40,7 +42,7 @@ def start(text: str, token: int, done) -> bool:
     def run() -> None:
         global _PROC
         try:
-            proc = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            proc = quiet_popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             with _PROC_LOCK:
                 _PROC = proc
             proc.wait(timeout=120)
@@ -115,7 +117,7 @@ def _macos_voice() -> str | None:
         return _VOICE
     _VOICE_LOOKED = True
     try:
-        output = subprocess.check_output(["say", "-v", "?"], text=True, timeout=8, stderr=subprocess.DEVNULL)
+        output = quiet_output(["say", "-v", "?"], text=True, timeout=8, stderr=subprocess.DEVNULL)
     except (OSError, subprocess.SubprocessError):
         _VOICE = None
         return None

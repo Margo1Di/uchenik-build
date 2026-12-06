@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import json
-import subprocess
 import sys
 from pathlib import Path
 
 from uchenik.voice.audio import VoiceError
+from uchenik.winquiet import run as quiet_run
 
 
 def transcribe_wav_file(path: Path, *, run=None, timeout: int = 180) -> str:
@@ -17,9 +17,9 @@ def transcribe_wav_file(path: Path, *, run=None, timeout: int = 180) -> str:
     out = path.with_suffix(".result.json")
     command = _command(path, out)
     try:
-        subprocess.run(command, timeout=timeout, capture_output=True, check=False)
+        quiet_run(command, timeout=timeout, capture_output=True, check=False)
     except (OSError, subprocess.SubprocessError) as exc:
-        raise VoiceError("Не удалось распознать речь на этом компьютере.") from exc
+        raise VoiceError(f"Не удалось распознать речь: {exc.__class__.__name__}") from exc
     if not out.is_file():
         raise VoiceError("Не удалось распознать речь на этом компьютере.")
     try:

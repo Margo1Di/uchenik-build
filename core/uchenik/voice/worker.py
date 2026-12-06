@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import os
+import shutil
 import sys
 import wave
 from pathlib import Path
@@ -26,8 +28,20 @@ def transcribe_cli(wav_path: str, out_path: str) -> int:
     return code
 
 
+def _openable(path: Path) -> Path:
+    try:
+        str(path).encode("ascii")
+        return path
+    except UnicodeEncodeError:
+        base = Path(os.environ.get("PUBLIC") or r"C:\Users\Public") / "Uchenik" / "tmp"
+        base.mkdir(parents=True, exist_ok=True)
+        dest = base / path.name
+        shutil.copy2(path, dest)
+        return dest
+
+
 def recognize_wav(path: Path, factory=None) -> str:
-    samples, rate = _read_wav(path)
+    samples, rate = _read_wav(_openable(path))
     return recognize_samples(samples, rate, factory=factory)
 
 
@@ -77,11 +91,10 @@ def _read_wav(path: Path):
 
 
 def _public(exc: BaseException) -> str:
-    if isinstance(exc, VoiceError):
-        text = str(exc)
-        if text and "/" not in text and "\\" not in text:
-            return text
-    return "Не удалось распознать речь на этом компьютере."
+    text = " ".join(str(exc).split())
+    if not text or "/" in text or "\\" in text or len(text) > 180:
+        text = exc.__class__.__name__
+    return f"Не удалось распознать речь: {text}"[:220]
 
 
 def main() -> None:

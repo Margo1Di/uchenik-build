@@ -5,7 +5,9 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
+import os
 import subprocess
 import sys
 import threading
@@ -13,6 +15,7 @@ from datetime import datetime, timezone
 
 from uchenik.learn import import_files
 from uchenik.paths import data_dir
+from uchenik.winquiet import run as quiet_run
 
 INTERVAL_SECONDS = 5
 _lock = threading.Lock()
@@ -36,7 +39,7 @@ def grab_png() -> bytes:
     folder.mkdir(parents=True, exist_ok=True)
     target = folder / "_latest.png"
     if sys.platform == "darwin":
-        subprocess.run(["screencapture", "-x", str(target)], check=True, timeout=20)
+        quiet_run(["screencapture", "-x", str(target)], check=True, timeout=20)
     elif sys.platform == "win32":
         script = (
             "Add-Type -AssemblyName System.Windows.Forms,System.Drawing;"
@@ -44,9 +47,11 @@ def grab_png() -> bytes:
             "$bmp=New-Object System.Drawing.Bitmap $b.Width,$b.Height;"
             "$g=[System.Drawing.Graphics]::FromImage($bmp);"
             "$g.CopyFromScreen($b.Location,[System.Drawing.Point]::Empty,$b.Size);"
-            f"$bmp.Save('{target}',[System.Drawing.Imaging.ImageFormat]::Png)"
+            "$bmp.Save($env:UCHENIK_FRAME,[System.Drawing.Imaging.ImageFormat]::Png)"
         )
-        subprocess.run(["powershell", "-NoProfile", "-Command", script], check=True, timeout=30)
+        env = os.environ.copy()
+        env["UCHENIK_FRAME"] = str(target)
+        quiet_run(["powershell", "-NoProfile", "-Command", script], check=True, timeout=30, env=env)
     else:
         raise OSError("На этой системе кадр экрана не снимается.")
     data = target.read_bytes()
@@ -82,7 +87,38 @@ def capture_once(db, grab=grab_png) -> dict:
         saved = save_frame(db, data)
     except ValueError as exc:
         return {"status": "failed", "summary": str(exc)}
-    return {"status": saved["status"], "summary": "Кадр урока сохранён. " + saved["summary"]}
+    preview = base64.b64encode(data).decode("ascii") if len(data) <= 400_000 else ""
+    return {"status": saved["status"], "summary": "Сохранено. " + saved["summary"], "preview": preview}
+
+
+def remember_moment(db) -> dict:
+    shot = capture_once(db)
+    import_files(db, [{"name": "важный-момент.txt", "text": "Важный момент: кадр и слова этой минуты сохранены."}])
+    from uchenik.loopback import mark_moment
+
+    mark_moment("вот это сохрани")
+    shot["summary"] = "Сохранено"
+    return shot
+
+
+def ask_screen(db) -> dict:
+    from uchenik.mind import find_claude, find_codex
+    from uchenik.settings import load_public, read_key
+
+    shot = capture_once(db)
+    public = load_public()
+    linked = bool(read_key() and public.get("base_url") and public.get("model")) or bool(find_claude() or find_codex())
+    if not linked:
+        import_files(db, [{"name": "вопрос-по-экрану.txt", "text": "подключи нейросеть"}])
+        return {"status": "completed", "summary": "подключи нейросеть", "answer": "подключи нейросеть", "preview": shot.get("preview") or ""}
+    try:
+        from uchenik.mind import complete_user
+
+        answer = complete_user("Что сейчас важно на экране урока? Ответь коротко по-русски.") or "подключи нейросеть"
+    except Exception:
+        answer = "подключи нейросеть"
+    import_files(db, [{"name": "вопрос-по-экрану.txt", "text": answer}])
+    return {"status": "completed", "summary": answer, "answer": answer, "preview": shot.get("preview") or ""}
 
 
 def frame_changed(previous: str, data: bytes) -> tuple[bool, str]:

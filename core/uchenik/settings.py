@@ -32,9 +32,27 @@ def _write_private(path: Path, payload: bytes) -> None:
         pass
 
 
+SELLERS = (
+    ("deepseek", "DeepSeek", "https://api.deepseek.com"),
+    ("openrouter", "OpenRouter", "https://openrouter.ai/api/v1"),
+    ("moonshot", "Kimi / Moonshot", "https://api.moonshot.ai/v1"),
+    ("zai", "Z.ai / GLM", "https://api.z.ai/api/paas/v4"),
+    ("minimax", "MiniMax", "https://api.minimax.io/v1"),
+    ("openai", "OpenAI", "https://api.openai.com/v1"),
+    ("other", "Другой продавец", ""),
+)
+
+
+def seller_url(seller: str) -> str:
+    for key, _title, url in SELLERS:
+        if key == seller:
+            return url
+    return ""
+
+
 def load_public() -> dict:
     path = _settings_path()
-    raw = {"base_url": "", "model": ""}
+    raw = {"base_url": "", "model": "", "seller": ""}
     if path.is_file() and not path.is_symlink():
         try:
             found = json.loads(path.read_text(encoding="utf-8"))
@@ -45,7 +63,16 @@ def load_public() -> dict:
                 raw["base_url"] = found["base_url"]
             if isinstance(found.get("model"), str):
                 raw["model"] = found["model"]
+            if isinstance(found.get("seller"), str):
+                raw["seller"] = found["seller"]
     raw["key_set"] = _key_path().is_file() and not _key_path().is_symlink() and _key_path().stat().st_size > 0
+    raw["sellers"] = [{"id": key, "title": title} for key, title, _url in SELLERS]
+    try:
+        from uchenik.mind import route_label
+
+        raw["mind_label"] = route_label()
+    except Exception:
+        raw["mind_label"] = "свой ключ" if raw["key_set"] else "пока не выбрано"
     raw["balance"] = {
         "status": "unknown",
         "amount": None,
@@ -72,15 +99,30 @@ def validate_base_url(value: str) -> str:
     return value.strip().rstrip("/")
 
 
-def save_settings(*, base_url: str | None = None, model: str | None = None, api_key: str | None = None, clear_key: bool = False) -> dict:
+def save_settings(*, base_url: str | None = None, model: str | None = None, api_key: str | None = None, clear_key: bool = False, seller: str | None = None) -> dict:
     current = load_public()
-    if base_url is not None:
+    if seller:
+        current["seller"] = seller.strip()[:40]
+        url = seller_url(current["seller"])
+        if url:
+            current["base_url"] = url
+    if base_url is not None and str(base_url).strip():
         current["base_url"] = validate_base_url(base_url)
-    if model is not None:
+    if model is not None and str(model).strip():
         current["model"] = model.strip()[:120]
+    key_text = read_key()
+    if api_key is not None and api_key.strip():
+        key_text = api_key.strip()
+    if key_text and current["base_url"] and not current["model"]:
+        picked = _first_model(current["base_url"], key_text)
+        if picked:
+            current["model"] = picked
     _write_private(
         _settings_path(),
-        json.dumps({"base_url": current["base_url"], "model": current["model"]}, ensure_ascii=False).encode("utf-8"),
+        json.dumps(
+            {"base_url": current["base_url"], "model": current["model"], "seller": current.get("seller") or ""},
+            ensure_ascii=False,
+        ).encode("utf-8"),
     )
     if clear_key:
         key_file = _key_path()
@@ -89,3 +131,16 @@ def save_settings(*, base_url: str | None = None, model: str | None = None, api_
     elif api_key is not None and api_key.strip():
         _write_private(_key_path(), api_key.strip().encode("utf-8"))
     return load_public()
+
+
+def _first_model(base_url: str, api_key: str) -> str:
+    try:
+        from openai import OpenAI
+
+        page = OpenAI(api_key=api_key, base_url=base_url, timeout=12, max_retries=0).models.list()
+        rows = list(getattr(page, "data", []) or [])
+    except Exception:
+        return ""
+    if not rows:
+        return ""
+    return str(getattr(rows[0], "id", "") or "")[:120]

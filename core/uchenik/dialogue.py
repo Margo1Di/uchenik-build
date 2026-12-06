@@ -25,7 +25,15 @@ def reply(db, message: str, complete=None, *, use_model: bool = True) -> dict:
     visible = [hit for hit in hits if _model_may_see(hit)]
     hidden = len(visible) != len(hits)
     context = "\n".join(f"{hit['title']} ({hit['source']}): {hit['snippet']}" for hit in visible) or "В базе пока нет фрагментов."
-    if not use_model or not key or not public["model"]:
+    has_cli = False
+    if use_model and complete is None:
+        try:
+            from uchenik.mind import find_claude, find_codex
+
+            has_cli = bool(find_claude() or find_codex())
+        except Exception:
+            has_cli = False
+    if not use_model or (not has_cli and (not key or not public["model"])):
         answer = _without_model(hits)
         add_turn(db, "uchenik", answer, False)
         db.commit()
@@ -41,9 +49,14 @@ def reply(db, message: str, complete=None, *, use_model: bool = True) -> dict:
         },
         {"role": "user", "content": f"Фрагменты:\n{context}\n\nВопрос:\n{text}"},
     ]
-    caller = complete or openai_complete
+    caller = complete
     try:
-        answer = caller(public["base_url"], key, public["model"], messages)
+        if caller is not None:
+            answer = caller(public["base_url"], key, public["model"], messages)
+        else:
+            from uchenik.mind import complete_user
+
+            answer = complete_user(messages[-1]["content"])
         MODEL_CALLS["count"] += 1
     except Exception as exc:  # noqa: BLE001 — текст исключения может содержать ключ
         answer = "Не получилось спросить. Ключ остался у тебя на компьютере."

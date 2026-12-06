@@ -153,6 +153,13 @@ shot_page settings app-settings.png
 shot_page activity app-activity.png
 shot_page ready app-home-ready.png
 shot_page shtirlits app-shtirlits.png
+python3 probes/check-actions.py
+CORE=$(find "${APP}" -type f -name 'uchenik-core*' | awk 'NR==1 { print; exit }')
+if [ -z "${CORE}" ]; then
+  echo "NO_INSTALLED_CORE"
+  exit 1
+fi
+python3 probes/check-frozen.py "${CORE}" "${RUNNER_TEMP}/Профиль-Ученика" "${GITHUB_WORKSPACE:-$PWD}/core/tests/fixtures/ru-short.wav"
 pkill -f uchenik-core || true
 osascript -e 'tell application "Ученик" to quit' >/dev/null 2>&1 || true
 echo "capture ok"

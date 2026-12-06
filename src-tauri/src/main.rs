@@ -123,6 +123,8 @@ fn open_start_page(app: &tauri::App) {
     let url = match page.as_str() {
         "ready" => "http://127.0.0.1:8765/?page=home&ready=1".to_string(),
         "shtirlits" => "http://127.0.0.1:8765/?page=learning&open=01-shtirlits".to_string(),
+        "opis" => "http://127.0.0.1:8765/?page=learning&kurs=opis".to_string(),
+        "predlozheniya" => "http://127.0.0.1:8765/?page=learning&kurs=predlozheniya".to_string(),
         "home" | "connect" | "learning" | "notes" | "settings" | "activity" | "chat" | "knowledge"
         | "skills" | "development" | "telegram" => format!("http://127.0.0.1:8765/?page={page}"),
         _ => return,

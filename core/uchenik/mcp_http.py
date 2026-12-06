@@ -11,6 +11,16 @@ from uchenik.kb.proposals import list_proposals, read_proposal
 from uchenik.learn import import_directory
 from uchenik.settings import load_public
 from uchenik.store import connect, list_tasks, search
+from uchenik.mcp_tools import (
+    вебинар_закончить,
+    вебинар_начать,
+    выжимки,
+    опись,
+    пройти_курс,
+    предложения_агентам,
+    поиск_в_знаниях,
+    уроки_каталога,
+)
 from uchenik.telegram_bot import handle_phrase
 
 
@@ -34,6 +44,14 @@ def handle(message: dict) -> dict:
                     {"name": "uchenik_get_proposal", "description": "Один проект без права одобрять.", "inputSchema": {"type": "object", "properties": {"proposal_id": {"type": "string"}}, "required": ["proposal_id"]}},
                     {"name": "uchenik_submit_task", "description": "Принять папку текстов. Возвращает номер задачи.", "inputSchema": {"type": "object", "properties": {"directory": {"type": "string"}}, "required": ["directory"]}},
                     {"name": "uchenik_telegram", "description": "Та же команда, что в окне и в Telegram: изучить выбранный канал, сохранить текст, напомнить о практике. Модель не вызывается.", "inputSchema": {"type": "object", "properties": {"phrase": {"type": "string"}}, "required": ["phrase"]}},
+                    {"name": "поиск_в_знаниях", "description": "Найти изученное и записи.", "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}},
+                    {"name": "уроки_каталога", "description": "Карточки уроков в Учёбе.", "inputSchema": {"type": "object", "properties": {}}},
+                    {"name": "опись", "description": "Опись кабинета.", "inputSchema": {"type": "object", "properties": {}}},
+                    {"name": "выжимки", "description": "Расшифровки уроков.", "inputSchema": {"type": "object", "properties": {}}},
+                    {"name": "предложения_агентам", "description": "Предложения по агентам.", "inputSchema": {"type": "object", "properties": {}}},
+                    {"name": "пройти_курс", "description": "Открыть кабинет. Пароль вводит человек.", "inputSchema": {"type": "object", "properties": {"url": {"type": "string"}}, "required": ["url"]}},
+                    {"name": "вебинар_начать", "description": "Начать вебинар.", "inputSchema": {"type": "object", "properties": {}}},
+                    {"name": "вебинар_закончить", "description": "Закончить вебинар.", "inputSchema": {"type": "object", "properties": {}}},
                 ]
             },
         )
@@ -119,6 +137,22 @@ def _call(name: str, arguments: dict) -> dict:
         finally:
             db.close()
         return {"task_id": result.get("task_id"), "summary": " ".join(result.get("replies") or []), "model_called": False}
+    if name == "поиск_в_знаниях":
+        return поиск_в_знаниях(str(arguments.get("query") or ""))
+    if name == "уроки_каталога":
+        return уроки_каталога()
+    if name == "опись":
+        return опись()
+    if name == "выжимки":
+        return выжимки()
+    if name == "предложения_агентам":
+        return предложения_агентам()
+    if name == "пройти_курс":
+        return пройти_курс(str(arguments.get("url") or ""))
+    if name == "вебинар_начать":
+        return вебинар_начать()
+    if name == "вебинар_закончить":
+        return вебинар_закончить()
     raise ValueError("tool")
 
 

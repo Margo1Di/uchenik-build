@@ -1,4 +1,4 @@
-"""Маленькая русская модель. В установщик не входит, скачивается один раз.
+"""Маленькая русская модель. Лежит в установщике. Если её там нет — скачивается один раз.
 
 Исходная модель alphacep/vosk-model-small-streaming-ru — Apache-2.0, поэтому
 запасная копия допустима. Сначала официальный адрес, затем зеркало Hugging Face,
@@ -15,12 +15,14 @@ import os
 import shutil
 import socket
 import subprocess
+import sys
 import tarfile
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from uchenik.paths import data_dir
 from uchenik.voice.audio import VoiceError
+from uchenik.winquiet import run as quiet_run
 
 MODEL_NAME = "sherpa-onnx-streaming-zipformer-small-ru-vosk-int8-2025-08-16"
 MODEL_URL = (
@@ -63,16 +65,58 @@ _BOTH = "Не удалось скачать распознавание: сайт
 _CHECKSUM = "Файл распознавания скачался с ошибкой. Контрольная сумма не сошлась."
 
 
+def _ascii_path(path: Path) -> bool:
+    try:
+        str(path).encode("ascii")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def _bundled_model() -> Path | None:
+    if not getattr(sys, "frozen", False):
+        return None
+    folder = Path(getattr(sys, "_MEIPASS", "")) / "models" / MODEL_NAME
+    if all((folder / name).is_file() for name in MODEL_FILES):
+        return folder
+    return None
+
+
+def _public_model_root() -> Path:
+    if sys.platform == "win32":
+        base = Path(os.environ.get("PUBLIC") or r"C:\Users\Public")
+        return base / "Uchenik" / "models"
+    return data_dir() / "models"
+
+
 def model_root() -> Path:
     return data_dir() / "models"
 
 
 def model_dir() -> Path:
-    return model_root() / MODEL_NAME
+    """Каталог модели. На Windows с кириллицей в пути копия лежит в латинском каталоге."""
+    bundled = _bundled_model()
+    downloaded = model_root() / MODEL_NAME
+    source = bundled or downloaded
+    if _ascii_path(source):
+        return source
+    dest = _public_model_root() / MODEL_NAME
+    try:
+        if not all((dest / name).is_file() for name in MODEL_FILES) and source.is_dir():
+            dest.mkdir(parents=True, exist_ok=True)
+            for name in MODEL_FILES:
+                src = source / name
+                if src.is_file():
+                    shutil.copy2(src, dest / name)
+    except OSError:
+        return source
+    return dest
 
 
 def model_ready() -> bool:
     folder = model_dir()
+    if all((folder / name).is_file() and (folder / name).stat().st_size == FILE_SIZES[name] for name in MODEL_FILES):
+        return True
     marker = model_root() / f"{MODEL_NAME}.sha256"
     if not marker.is_file():
         return False
@@ -249,7 +293,7 @@ def _gh_release():
     env = {key: value for key, value in os.environ.items() if key not in _TOKEN_ENV}
     env["GH_PROMPT_DISABLED"] = "1"
     try:
-        result = subprocess.run(
+        result = quiet_run(
             [gh, "release", "download", GH_TAG, "--repo", GH_REPOSITORY, "--pattern", GH_ASSET, "--dir", str(folder), "--clobber"],
             capture_output=True,
             text=True,

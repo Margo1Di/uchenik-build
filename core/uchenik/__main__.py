@@ -53,6 +53,59 @@ def measure() -> int:
     return 0 if report["ok"] else 1
 
 
+def _bundle_check(out_path: str) -> int:
+    report = {"shtirlits": False, "sherpa": False, "browser": False, "mcp": False, "audio": True}
+    try:
+        from uchenik.telegram_use import tools_dir
+
+        folder = tools_dir()
+        report["shtirlits"] = (folder / "desktop_login.py").is_file()
+    except Exception as exc:
+        report["shtirlits_error"] = exc.__class__.__name__
+    try:
+        import sherpa_onnx  # noqa: F401
+
+        report["sherpa"] = True
+    except Exception as exc:
+        report["sherpa_error"] = exc.__class__.__name__
+    try:
+        from uchenik.browser import find_browser
+
+        report["browser"] = callable(find_browser)
+    except Exception as exc:
+        report["browser_error"] = exc.__class__.__name__
+    try:
+        import mcp.server.fastmcp  # noqa: F401
+
+        report["mcp"] = True
+    except Exception as exc:
+        report["mcp_error"] = exc.__class__.__name__
+    if sys.platform == "win32":
+        try:
+            import pyaudiowpatch  # noqa: F401
+
+            report["audio"] = True
+        except Exception as exc:
+            report["audio"] = False
+            report["audio_error"] = exc.__class__.__name__
+    report["ok"] = all(report[name] for name in ("shtirlits", "sherpa", "browser", "mcp", "audio"))
+    Path = __import__("pathlib").Path
+    Path(out_path).write_text(json.dumps(report, ensure_ascii=False), encoding="utf-8")
+    return 0 if report["ok"] else 1
+
+
+def _telegram_probe(folder: str, out_path: str) -> int:
+    from uchenik.telegram_use import probe_login
+
+    message = probe_login(folder)
+    bad = ("не лежат в поставке", "ImportError", "ModuleNotFoundError", "зависимости комплекта")
+    good = ("не найден", "не распознан", "tdata", "служебного", "ссылку", "Telegram Desktop")
+    ok = not any(part in message for part in bad) and any(part in message for part in good)
+    Path = __import__("pathlib").Path
+    Path(out_path).write_text(json.dumps({"ok": ok, "message": message}, ensure_ascii=False), encoding="utf-8")
+    return 0 if ok else 1
+
+
 def main() -> None:
     # Не спрашивать системный прокси: на macOS это запрос локальной сети.
     os.environ["NO_PROXY"] = "*"
@@ -77,6 +130,10 @@ def main() -> None:
             print(str(exc), file=sys.stderr)
             raise SystemExit(1) from exc
         raise SystemExit(0)
+    if args and args[0] == "bundle-check" and len(args) == 2:
+        raise SystemExit(_bundle_check(args[1]))
+    if args and args[0] == "telegram-probe" and len(args) == 3:
+        raise SystemExit(_telegram_probe(args[1], args[2]))
     if len(args) == 3 and args[0] == "voice-transcribe":
         from uchenik.voice.worker import transcribe_cli
 

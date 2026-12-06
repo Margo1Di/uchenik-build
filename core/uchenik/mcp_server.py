@@ -7,6 +7,16 @@ from uchenik.kb.proposals import list_proposals, read_proposal
 from uchenik.learn import import_directory
 from uchenik.store import connect, list_tasks, search
 from uchenik.settings import load_public
+from uchenik.mcp_tools import (
+    вебинар_закончить,
+    вебинар_начать,
+    выжимки,
+    опись,
+    пройти_курс,
+    предложения_агентам,
+    поиск_в_знаниях,
+    уроки_каталога,
+)
 from uchenik.telegram_bot import handle_phrase
 
 mcp = FastMCP("uchenik")
@@ -117,6 +127,54 @@ def uchenik_telegram(phrase: str) -> dict:
     finally:
         db.close()
     return {"task_id": result.get("task_id"), "summary": " ".join(result.get("replies") or []), "model_called": False}
+
+
+@mcp.tool(name="поиск_в_знаниях")
+def tool_poisk(query: str) -> dict:
+    """Найти изученное и записи. Модель не вызывается."""
+    return поиск_в_знаниях(query)
+
+
+@mcp.tool(name="уроки_каталога")
+def tool_uroki() -> dict:
+    """Карточки уроков, которые уже лежат в Учёбе."""
+    return уроки_каталога()
+
+
+@mcp.tool(name="опись")
+def tool_opis() -> dict:
+    """Опись кабинета: уроки, материалы, минуты."""
+    return опись()
+
+
+@mcp.tool(name="выжимки")
+def tool_vyzhimki() -> dict:
+    """Расшифровки пройденных уроков и вебинара."""
+    return выжимки()
+
+
+@mcp.tool(name="предложения_агентам")
+def tool_offers() -> dict:
+    """Что из курса положить каждому агенту."""
+    return предложения_агентам()
+
+
+@mcp.tool(name="пройти_курс")
+def tool_proiti(url: str) -> dict:
+    """Открыть кабинет по адресу. Пароль человек вводит сам."""
+    return пройти_курс(url)
+
+
+@mcp.tool(name="вебинар_начать")
+def tool_webinar_start() -> dict:
+    """Начать слушать вебинар."""
+    return вебинар_начать()
+
+
+@mcp.tool(name="вебинар_закончить")
+def tool_webinar_stop() -> dict:
+    """Закончить вебинар и положить конспект в знания."""
+    return вебинар_закончить()
 
 
 def main() -> None:

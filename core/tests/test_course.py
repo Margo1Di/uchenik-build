@@ -188,6 +188,7 @@ class CourseWindowTests(unittest.TestCase):
             browser[0],
             f"--remote-debugging-port={debug_port}",
             "--remote-debugging-address=127.0.0.1",
+            "--remote-allow-origins=*",
             f"--user-data-dir={profile}",
             "--headless=new",
             "--no-first-run",

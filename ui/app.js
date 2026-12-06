@@ -4,6 +4,10 @@ function show(name) {
   pages.forEach((page) => {
     document.getElementById(page).hidden = page !== name;
   });
+  const section = document.getElementById(name);
+  const title = section && section.querySelector("h1");
+  const where = document.getElementById("where");
+  if (where) where.textContent = title ? title.textContent : "Главная";
   document.querySelectorAll("nav a").forEach((link) => {
     link.classList.toggle("active", link.dataset.go === name);
   });
@@ -21,6 +25,7 @@ function show(name) {
     loadCapture();
     loadProgram();
     loadWebinarSound();
+    loadKurs();
   }
   if (name === "knowledge") loadKnowledge();
   if (name === "skills") loadSkills();
@@ -256,17 +261,40 @@ async function loadSettings() {
   document.getElementById("base-url").value = data.base_url || "";
   document.getElementById("model").value = data.model || "";
   document.getElementById("api-key").value = "";
+  const seller = document.getElementById("seller");
+  if (seller) {
+    seller.innerHTML = (data.sellers || []).map((item) => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.title)}</option>`).join("");
+    if (data.seller) seller.value = data.seller;
+  }
+  const mind = document.getElementById("mind-line");
+  if (mind) mind.textContent = "Думает через: " + (data.mind_label || "пока не выбрано");
   document.getElementById("settings-status").textContent = data.key_set
     ? "Ключ сохранён."
     : "Ключ ещё не задан.";
   await loadVoice();
 }
 
+document.getElementById("connect-vscode").onclick = async () => {
+  const box = document.getElementById("settings-status");
+  if (box) box.textContent = "Ищу VS Code и дописываю настройку.";
+  try {
+    const result = await api("/v1/connect", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ vscode: true }),
+    });
+    if (box) box.textContent = result.summary || "Готово.";
+  } catch (error) {
+    if (box) box.textContent = error.message;
+  }
+};
+
 document.getElementById("settings-form").onsubmit = async (event) => {
   event.preventDefault();
   const body = {
     base_url: document.getElementById("base-url").value,
     model: document.getElementById("model").value,
+    seller: document.getElementById("seller") ? document.getElementById("seller").value : "",
   };
   const key = document.getElementById("api-key").value;
   if (key) body.api_key = key;
@@ -334,42 +362,89 @@ document.getElementById("clear-key").onclick = async () => {
 };
 
 function connectCard(app) {
-  const state = !app.installed ? "Не установлена" : app.connected ? "Подключена" : "Найдена";
-  const button = app.installed && app.can_write
-    ? `<button class="btn" type="button" data-connect="${escapeHtml(app.id)}" ${app.connected ? "data-undo=\"1\"" : ""}>${app.connected ? "Отключить" : "Подключить"}</button>`
-    : "";
-  const detail = app.detail
-    ? `<details><summary>Подробнее</summary><p>${escapeHtml(app.detail)}</p></details>`
-    : "";
-  return `<article class="item"><div class="grow"><h3>${escapeHtml(app.title)}</h3><small>${state}</small><p>${escapeHtml(app.plain || app.note || "")}</p>${detail}</div><div class="row">${button}</div></article>`;
+  const actions = [];
+  if (app.installed && app.can_connect) {
+    actions.push(
+      `<button class="btn" type="button" data-connect="${escapeHtml(app.id)}" ${app.connected ? "data-undo=\"1\"" : ""}>${app.connected ? "Отключить" : "Подключить"}</button>`,
+    );
+  }
+  if (!app.installed && app.install) {
+    actions.push(`<button class="btn" type="button" data-install="${escapeHtml(app.id)}">Как поставить</button>`);
+  }
+  actions.push(`<button class="btn" type="button" data-refresh="1">Проверить снова</button>`);
+  const state = app.connected
+    ? `<p class="connected-mark">✓ Подключено</p><p>открой VS Code и напиши в чате: Ученик, пройди курс</p>`
+    : `<small>${app.installed ? "Найдена" : "Не установлена"}</small>`;
+  const note = !app.can_connect ? "подключение пока недоступно" : escapeHtml(app.plain || "");
+  return `<article class="item"><div class="grow"><h3>${escapeHtml(app.title)}</h3>${state}<p>${note}</p></div><div class="row">${actions.join("")}</div></article>`;
 }
+
+let wizardLinked = false;
 
 async function loadConnect() {
   const data = await api("/v1/connect");
-  document.getElementById("connect-stdio").value = data.snippet.stdio;
-  document.getElementById("connect-http").value = data.snippet.http;
+  const stdio = document.getElementById("connect-stdio");
+  const http = document.getElementById("connect-http");
+  if (stdio) stdio.value = data.snippet.stdio;
+  if (http) http.value = data.snippet.http;
   const apps = data.apps || [];
   const present = apps.filter((app) => app.installed);
   const absent = apps.filter((app) => !app.installed);
-  document.getElementById("connect-apps").innerHTML = [...present, ...absent].map(connectCard).join("");
+  const html = [...present, ...absent].map(connectCard).join("");
+  const page = document.getElementById("connect-apps");
+  const wizard = document.getElementById("wizard-apps");
+  if (page) page.innerHTML = html;
+  if (wizard) wizard.innerHTML = html;
+  if (apps.some((app) => app.connected)) {
+    wizardLinked = true;
+    paintWizardBar();
+  }
 }
 
-document.getElementById("connect-apps").onclick = async (event) => {
-  const connect = event.target.closest("[data-connect]");
-  if (!connect) return;
-  const box = document.getElementById("connect-status");
-  try {
-    const result = await api("/v1/connect", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(connect.dataset.undo ? { id: connect.dataset.connect, undo: true } : { id: connect.dataset.connect }),
-    });
-    box.textContent = result.summary;
-    loadConnect();
-  } catch (error) {
-    box.textContent = error.message;
-  }
-};
+function bindConnectClicks(root) {
+  if (!root) return;
+  root.onclick = async (event) => {
+    if (event.target.closest("[data-refresh]")) {
+      await loadConnect();
+      return;
+    }
+    const install = event.target.closest("[data-install]");
+    if (install) {
+      try {
+        await api("/v1/connect", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ install: install.dataset.install }),
+        });
+      } catch (error) {
+        const box = document.getElementById("wizard-connect-status") || document.getElementById("connect-status");
+        if (box) box.textContent = error.message;
+      }
+      return;
+    }
+    const connect = event.target.closest("[data-connect]");
+    if (!connect) return;
+    const box = document.getElementById("wizard-connect-status") || document.getElementById("connect-status");
+    try {
+      const result = await api("/v1/connect", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(connect.dataset.undo ? { id: connect.dataset.connect, undo: true } : { id: connect.dataset.connect }),
+      });
+      if (box) box.textContent = result.summary || "";
+      if (!connect.dataset.undo && result.status === "completed") {
+        wizardLinked = true;
+        paintWizardBar();
+      }
+      loadConnect();
+    } catch (error) {
+      if (box) box.textContent = error.message;
+    }
+  };
+}
+
+bindConnectClicks(document.getElementById("connect-apps"));
+bindConnectClicks(document.getElementById("wizard-apps"));
 
 document.getElementById("connect-copy").onclick = async () => {
   const text = document.getElementById("connect-stdio").value + "\n\n" + document.getElementById("connect-http").value;
@@ -1412,8 +1487,8 @@ async function endMic() {
       }),
     });
     if (result.version && voiceState) voiceState.version = result.version;
-    voiceNote(result.summary || result.note || "");
-    if (result.answer) {
+    voiceNote(result.summary || result.note || result.text || "");
+    if (result.text || result.answer || result.summary) {
       show("chat");
       await loadTurns();
       if (result.needs_choice) showFix(result);
@@ -1496,13 +1571,30 @@ document.getElementById("do-now").onclick = () => {
   show("learning");
 };
 
+let wizardNumber = 1;
+
+function paintWizardBar() {
+  const button = document.getElementById("wizard-go");
+  if (!button) return;
+  if (wizardNumber === 4) {
+    button.textContent = "Готово";
+    button.classList.add("primary");
+    return;
+  }
+  button.textContent = "Дальше";
+  button.classList.toggle("primary", wizardNumber !== 2 || wizardLinked);
+}
+
 function wizardStep(number) {
+  wizardNumber = number;
   document.getElementById("wizard-title").textContent = "Шаг " + number + " из 4";
   for (let step = 1; step <= 4; step += 1) {
     document.getElementById("wizard-" + step).hidden = step !== number;
   }
   document.getElementById("wizard").hidden = false;
   document.getElementById("home-after").hidden = true;
+  paintWizardBar();
+  if (number === 2) loadConnect().catch(() => {});
 }
 
 function paintHome() {
@@ -1512,11 +1604,28 @@ function paintHome() {
   if (!ready) wizardStep(1);
 }
 
-document.getElementById("wizard-next-1").onclick = () => {
-  const name = document.getElementById("wizard-name").value.trim();
-  if (!name) return;
-  localStorage.setItem("uchenik-name", name);
-  wizardStep(2);
+document.getElementById("wizard-back").onclick = () => {
+  if (wizardNumber > 1) wizardStep(wizardNumber - 1);
+};
+
+document.getElementById("wizard-go").onclick = () => {
+  if (wizardNumber === 1) {
+    const name = document.getElementById("wizard-name").value.trim();
+    if (!name) return;
+    localStorage.setItem("uchenik-name", name);
+    wizardStep(2);
+    return;
+  }
+  if (wizardNumber === 2) {
+    wizardStep(3);
+    return;
+  }
+  if (wizardNumber === 3) {
+    wizardStep(4);
+    return;
+  }
+  localStorage.setItem("uchenik-ready", "1");
+  paintHome();
 };
 
 document.getElementById("wizard-save-key").onclick = async () => {
@@ -1530,8 +1639,6 @@ document.getElementById("wizard-save-key").onclick = async () => {
   });
 };
 
-document.getElementById("wizard-next-2").onclick = () => wizardStep(3);
-
 document.getElementById("wizard-telegram").onclick = async () => {
   const box = document.getElementById("wizard-telegram-status");
   try {
@@ -1544,13 +1651,6 @@ document.getElementById("wizard-telegram").onclick = async () => {
   } catch (error) {
     box.textContent = error.message;
   }
-};
-
-document.getElementById("wizard-next-3").onclick = () => wizardStep(4);
-
-document.getElementById("wizard-done").onclick = () => {
-  localStorage.setItem("uchenik-ready", "1");
-  paintHome();
 };
 
 async function loadProgram() {
@@ -1718,15 +1818,38 @@ async function stopWebinarMic() {
   } catch (error) {}
 }
 
-document.getElementById("webinar-save").onclick = async () => {
-  capture({});
+function showWebinarProof(result) {
+  const box = document.getElementById("webinar-proof");
+  const status = document.getElementById("webinar-status");
+  if (status) status.textContent = result.summary || result.answer || "Сохранено";
+  if (!box) return;
+  const image = result.preview ? `<img alt="Кадр" src="data:image/png;base64,${result.preview}" style="max-width:240px;max-height:140px">` : "";
+  box.innerHTML = `${image}<p>${escapeHtml(result.summary || result.answer || "Сохранено")}</p>`;
+}
+
+document.getElementById("webinar-shot").onclick = async () => {
   try {
-    await api("/v1/webinar", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ mark: "вот это сохрани" }),
-    });
-  } catch (error) {}
+    showWebinarProof(await api("/v1/capture", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }));
+  } catch (error) {
+    document.getElementById("webinar-status").textContent = error.message;
+  }
+};
+
+document.getElementById("webinar-save").onclick = async () => {
+  try {
+    showWebinarProof(await api("/v1/webinar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ keep: true }) }));
+  } catch (error) {
+    document.getElementById("webinar-status").textContent = error.message;
+  }
+};
+
+document.getElementById("webinar-ask").onclick = async () => {
+  try {
+    const result = await api("/v1/webinar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ask: true }) });
+    showWebinarProof(result);
+  } catch (error) {
+    document.getElementById("webinar-status").textContent = error.message;
+  }
 };
 
 document.getElementById("webinar-stop").onclick = async () => {
@@ -1746,6 +1869,137 @@ document.getElementById("webinar-stop").onclick = async () => {
   document.getElementById("lesson-float").hidden = true;
 };
 
+let kursTimer = 0;
+let kursPaused = false;
+
+async function loadKurs() {
+  const box = document.getElementById("kurs-status");
+  const opis = document.getElementById("kurs-opis");
+  const offers = document.getElementById("kurs-offers");
+  if (!opis || !offers) return;
+  let data = { status: "idle", lessons: [], offers: [], summary: "" };
+  try {
+    data = await api("/v1/kurs");
+  } catch (error) {
+    if (box) box.textContent = error.message;
+    return;
+  }
+  if (box) box.textContent = data.summary || "";
+  const lessons = data.lessons || [];
+  opis.innerHTML = lessons.length
+    ? `<table><thead><tr><th>Урок</th><th>Минута</th><th>Материалы</th><th>Расшифровка</th></tr></thead><tbody>${lessons
+        .map(
+          (lesson) => `<tr><td>${escapeHtml(lesson.title || "Урок")}</td><td>${escapeHtml(lesson.minute || "")}</td><td>${escapeHtml((lesson.materials || []).join(", "))}</td><td>${escapeHtml((lesson.transcript || "").slice(0, 280))}</td></tr>`,
+        )
+        .join("")}</tbody></table>`
+    : "";
+  offers.innerHTML = (data.offers || [])
+    .filter((offer) => offer.state !== "off")
+    .map(
+      (offer) => `<article class="card">
+        <h3>${escapeHtml(offer.agent || "Агент")}</h3>
+        <p>${escapeHtml(offer.text || "")}</p>
+        <small>${escapeHtml(offer.lesson || "")}, минута ${escapeHtml(offer.minute || "0:00")}${offer.url ? `. <a href="${escapeHtml(offer.url)}">Урок</a>` : ""}</small>
+        <div class="row">
+          <button class="btn" type="button" data-adopt="${escapeHtml(offer.id)}">${offer.state === "in" ? "Уже в знаниях" : "Внедрять"}</button>
+          <button class="btn" type="button" data-drop="${escapeHtml(offer.id)}">Отметать</button>
+        </div>
+      </article>`,
+    )
+    .join("");
+  offers.querySelectorAll("[data-adopt]").forEach((button) => {
+    button.onclick = async () => {
+      const result = await api("/v1/kurs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ adopt: button.dataset.adopt }),
+      });
+      if (box) box.textContent = "Положил в Знания и в папку агента. Чужое не трогаю.";
+      renderKurs(result);
+    };
+  });
+  offers.querySelectorAll("[data-drop]").forEach((button) => {
+    button.onclick = async () => {
+      const result = await api("/v1/kurs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ drop: button.dataset.drop }),
+      });
+      renderKurs(result);
+    };
+  });
+  const focus = new URLSearchParams(location.search).get("kurs");
+  if (focus === "opis") opis.scrollIntoView({ block: "start" });
+  if (focus === "predlozheniya") offers.scrollIntoView({ block: "start" });
+  clearTimeout(kursTimer);
+  if (data.status === "working" || data.status === "paused") kursTimer = setTimeout(loadKurs, 2000);
+}
+
+function renderKurs(data) {
+  if (!data) return;
+  loadKurs();
+}
+
+document.getElementById("kurs-open").onclick = async () => {
+  const box = document.getElementById("kurs-status");
+  try {
+    const result = await api("/v1/kurs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url: document.getElementById("kurs-url").value }),
+    });
+    if (box) box.textContent = result.summary || "Окно открыто.";
+  } catch (error) {
+    if (box) box.textContent = error.message;
+  }
+};
+
+document.getElementById("kurs-entered").onclick = async () => {
+  const box = document.getElementById("kurs-status");
+  if (box) box.textContent = "Смотрю кабинет.";
+  try {
+    await api("/v1/kurs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ entered: true }),
+    });
+    loadKurs();
+  } catch (error) {
+    if (box) box.textContent = error.message;
+  }
+};
+
+document.getElementById("kurs-pause").onclick = async () => {
+  kursPaused = !kursPaused;
+  document.getElementById("kurs-pause").textContent = kursPaused ? "Дальше" : "Пауза";
+  try {
+    const result = await api("/v1/kurs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pause: kursPaused }),
+    });
+    const box = document.getElementById("kurs-status");
+    if (box) box.textContent = result.summary || "";
+  } catch (error) {}
+};
+
+document.querySelectorAll("[data-example]").forEach((button) => {
+  button.onclick = () => ask(button.dataset.example).catch((error) => voiceNote(error.message));
+});
+
+const mindCheck = document.getElementById("mind-check");
+if (mindCheck) {
+  mindCheck.onclick = async () => {
+    try {
+      const result = await api("/v1/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ check_mind: true }) });
+      const mind = document.getElementById("mind-line");
+      if (mind) mind.textContent = result.summary || "Думает через: пока не выбрано";
+    } catch (error) {
+      document.getElementById("settings-status").textContent = error.message;
+    }
+  };
+}
+
 const params = new URLSearchParams(location.search);
 const asked = params.get("theme");
 if (asked === "dark" || asked === "light") applyTheme(asked);
@@ -1753,4 +2007,6 @@ if (params.get("ready") === "1") localStorage.setItem("uchenik-ready", "1");
 const initial = params.get("page");
 show(pages.includes(initial) ? initial : "home");
 paintHome();
+const wizardAsked = params.get("wizard");
+if (wizardAsked === "2" || wizardAsked === "3" || wizardAsked === "4") wizardStep(Number(wizardAsked));
 loadContinue().catch((error) => status(error.message));

@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -52,7 +53,7 @@ def list_apps(home: Path | None = None, system: str | None = None) -> list[dict]
     system = system or _system()
     found = []
     for spec in _specs(home, system):
-        installed = _exists(spec["app"])
+        installed = _installed(spec, home)
         config = spec["config"]
         connected = _connected(config, spec["marker"]) if config else False
         found.append(
@@ -62,9 +63,11 @@ def list_apps(home: Path | None = None, system: str | None = None) -> list[dict]
                 "installed": installed,
                 "connected": connected,
                 "can_write": bool(spec.get("write")) and installed,
+                "can_connect": bool(spec.get("write")),
+                "install": spec.get("install") or "",
                 "note": spec["plain"],
                 "plain": spec["plain"],
-                "detail": str(config) if config else "",
+                "detail": "",
             }
         )
     return found
@@ -74,7 +77,7 @@ def connect_app(app_id: str, home: Path | None = None, system: str | None = None
     spec = _one(app_id, home, system)
     if spec is None:
         return {"status": "failed", "summary": "Такой программы в списке нет."}
-    if not _exists(spec["app"]):
+    if not _installed(spec, home or Path.home()):
         return {"status": "failed", "summary": f"{spec['title']} на этом компьютере не найден."}
     if not spec.get("write"):
         return {"status": "failed", "summary": spec["plain"]}
@@ -87,6 +90,33 @@ def connect_app(app_id: str, home: Path | None = None, system: str | None = None
         return {"status": "failed", "summary": f"Не записал настройку {spec['title']}: {exc.__class__.__name__}."}
     _remember(app_id, backup, path)
     return {"status": "completed", "summary": f"{spec['title']} подключён. Прежняя настройка сохранена, её можно вернуть."}
+
+
+def connect_vscode_bundle(home: Path | None = None, system: str | None = None) -> dict:
+    """Кнопка «Подключить к VS Code»: VS Code, Claude Code, Codex и Kimi, если они есть."""
+    home = home or Path.home()
+    system = system or _system()
+    specs = {item["id"]: item for item in _specs(home, system)}
+    if not _exists(specs["vscode"]["app"]):
+        return {"status": "failed", "summary": "VS Code на этом компьютере не найден."}
+    done = []
+    for app_id in ("vscode", "claude-code", "codex", "kimi"):
+        spec = specs[app_id]
+        if app_id != "vscode" and not _exists(spec["app"]):
+            continue
+        if app_id == "claude-code":
+            _try_claude_cli(home, core_launch())
+        result = connect_app(app_id, home, system)
+        if result.get("status") == "completed":
+            done.append(spec["title"])
+    if _install_skill(home):
+        done.append("навык")
+    if len(done) <= 1 and "VS Code" not in done:
+        return {"status": "failed", "summary": "Не удалось дописать настройку."}
+    return {
+        "status": "completed",
+        "summary": "Подключил: " + ", ".join(done) + ". Прежние файлы сохранены, чужие записи не стёр.",
+    }
 
 
 def undo_app(app_id: str, home: Path | None = None, system: str | None = None) -> dict:
@@ -113,8 +143,43 @@ def _system() -> str:
     return "Linux"
 
 
+def open_install(app_id: str, home: Path | None = None, system: str | None = None) -> dict:
+    spec = _one(app_id, home, system)
+    if spec is None:
+        return {"status": "failed", "summary": "Такой программы в списке нет."}
+    url = str(spec.get("install") or "")
+    if not url.startswith("https://"):
+        return {"status": "failed", "summary": "Страницы установки нет."}
+    try:
+        _open_page(url)
+    except OSError:
+        return {"status": "failed", "summary": "Не удалось открыть страницу установки."}
+    return {"status": "completed", "summary": "Открыл страницу, где её можно поставить."}
+
+
 def _exists(path: Path | None) -> bool:
     return bool(path and path.exists())
+
+
+def _installed(spec: dict, home: Path) -> bool:
+    if _exists(spec.get("app")):
+        return True
+    pattern = str(spec.get("extension") or "")
+    if not pattern:
+        return False
+    root = home / ".vscode" / "extensions"
+    try:
+        return root.is_dir() and any(root.glob(pattern))
+    except OSError:
+        return False
+
+
+def _open_page(url: str) -> None:
+    if sys.platform == "win32":
+        os.startfile(url)  # noqa: S606 — только заранее известный https-адрес
+        return
+    opener = "open" if sys.platform == "darwin" else "xdg-open"
+    subprocess.Popen([opener, url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def _one(app_id: str, home: Path | None, system: str | None) -> dict | None:
@@ -138,37 +203,45 @@ def _specs(home: Path, system: str) -> list[dict]:
                 support / "Code",
                 local / "Programs" / "Microsoft VS Code",
                 Path("/Applications/Visual Studio Code.app"),
+                *_bins("code"),
             ),
             "config": support / "Code" / "User" / "mcp.json",
             "marker": ("servers", "uchenik"),
             "write": _write_vscode,
+            "install": "https://code.visualstudio.com/Download",
             "plain": "Ученик появится в VS Code и будет помнить те же занятия.",
         },
         {
             "id": "claude-code",
             "title": "Claude Code",
-            "app": _first(home / ".claude", home / ".claude.json"),
+            "app": _first(home / ".claude", home / ".claude.json", *_bins("claude")),
             "config": home / ".claude.json",
             "marker": ("mcpServers", "uchenik"),
             "write": _write_mcp_servers,
+            "extension": "anthropic.claude-code-*",
+            "install": "https://marketplace.visualstudio.com/items?itemName=anthropic.claude-code",
             "plain": "Ученик появится в Claude Code и будет помнить те же занятия.",
         },
         {
             "id": "codex",
             "title": "Codex",
-            "app": _first(home / ".codex"),
+            "app": _first(home / ".codex", *_bins("codex")),
             "config": home / ".codex" / "config.toml",
             "marker": ("toml", "uchenik"),
             "write": _write_codex,
+            "extension": "openai.chatgpt-*",
+            "install": "https://marketplace.visualstudio.com/items?itemName=openai.chatgpt",
             "plain": "Ученик появится в Codex и будет помнить те же занятия.",
         },
         {
             "id": "kimi",
             "title": "Kimi Code",
-            "app": _first(home / ".kimi"),
+            "app": _first(home / ".kimi", *_bins("kimi")),
             "config": home / ".kimi" / "mcp.json",
             "marker": ("mcpServers", "uchenik"),
             "write": _write_mcp_servers,
+            "extension": "moonshot-ai.kimi-code-*",
+            "install": "https://marketplace.visualstudio.com/items?itemName=moonshot-ai.kimi-code",
             "plain": "Ученик появится в Kimi Code и будет помнить те же занятия.",
         },
         {
@@ -178,6 +251,7 @@ def _specs(home: Path, system: str) -> list[dict]:
             "config": home / ".cursor" / "mcp.json",
             "marker": ("mcpServers", "uchenik"),
             "write": _write_mcp_servers,
+            "install": "https://cursor.com/download",
             "plain": "Ученик появится в Cursor и будет помнить те же занятия.",
         },
         {
@@ -187,6 +261,7 @@ def _specs(home: Path, system: str) -> list[dict]:
             "config": support / "Claude" / "claude_desktop_config.json",
             "marker": ("mcpServers", "uchenik"),
             "write": _write_mcp_servers,
+            "install": "https://claude.com/download",
             "plain": "Ученик появится в Claude и будет помнить те же занятия.",
         },
         {
@@ -196,7 +271,8 @@ def _specs(home: Path, system: str) -> list[dict]:
             "config": None,
             "marker": None,
             "write": None,
-            "plain": "Эту программу нельзя подключить одной кнопкой. Скопируйте настройку внизу страницы.",
+            "install": "https://chatgpt.com/download",
+            "plain": "подключение пока недоступно",
         },
         {
             "id": "windsurf",
@@ -205,6 +281,7 @@ def _specs(home: Path, system: str) -> list[dict]:
             "config": home / ".codeium" / "windsurf" / "mcp_config.json",
             "marker": ("mcpServers", "uchenik"),
             "write": _write_mcp_servers,
+            "install": "https://windsurf.com/download",
             "plain": "Ученик появится в Windsurf и будет помнить те же занятия.",
         },
         {
@@ -214,6 +291,7 @@ def _specs(home: Path, system: str) -> list[dict]:
             "config": home / ".lmstudio" / "mcp.json",
             "marker": ("mcpServers", "uchenik"),
             "write": _write_mcp_servers,
+            "install": "https://lmstudio.ai/",
             "plain": "Ученик появится в LM Studio и будет помнить те же занятия.",
         },
         {
@@ -223,7 +301,8 @@ def _specs(home: Path, system: str) -> list[dict]:
             "config": None,
             "marker": None,
             "write": None,
-            "plain": "Эту программу нельзя подключить одной кнопкой. Скопируйте настройку внизу страницы.",
+            "install": "https://www.cherry-ai.com/",
+            "plain": "подключение пока недоступно",
         },
         {
             "id": "jan",
@@ -232,7 +311,8 @@ def _specs(home: Path, system: str) -> list[dict]:
             "config": None,
             "marker": None,
             "write": None,
-            "plain": "Эту программу нельзя подключить одной кнопкой. Скопируйте настройку внизу страницы.",
+            "install": "https://jan.ai/",
+            "plain": "подключение пока недоступно",
         },
         {
             "id": "zed",
@@ -241,6 +321,7 @@ def _specs(home: Path, system: str) -> list[dict]:
             "config": config / "zed" / "settings.json",
             "marker": ("context_servers", "uchenik"),
             "write": _write_zed,
+            "install": "https://zed.dev/download",
             "plain": "Ученик появится в Zed и будет помнить те же занятия.",
         },
     ]
@@ -268,6 +349,76 @@ def _config(home: Path, system: str) -> Path:
     if system == "Darwin":
         return home / ".config"
     return home / ".config"
+
+
+_SKILL = """---
+name: uchenik
+description: Ученик на этом компьютере. Курс, опись, вебинар и знания.
+---
+
+Когда человек говорит «Ученик, пройди курс», вызови пройти_курс и передай адрес кабинета.
+Пароль не проси и не сохраняй: человек входит сам в окне Ученика.
+Когда спрашивает «что было на вебинаре», вызови выжимки и опись.
+Чтобы найти занятие, вызови поиск_в_знаниях.
+Список уроков программы — уроки_каталога.
+Не выдумывай уроки и цитаты.
+"""
+
+_AGENTS_SECTION = """
+<!-- uchenik-agent -->
+## Ученик
+
+В чате можно сказать: «Ученик, пройди курс» или «что было на вебинаре».
+Ученик открывает кабинет, собирает опись и кладёт конспект в знания. Пароль он не видит.
+"""
+
+
+def _bins(*names: str) -> list[Path]:
+    found = []
+    for name in names:
+        path = shutil.which(name)
+        if path:
+            found.append(Path(path))
+    return found
+
+
+def _try_claude_cli(home: Path, launch: dict) -> None:
+    exe = shutil.which("claude")
+    if not exe:
+        return
+    try:
+        subprocess.run(
+            [exe, "mcp", "add", "--transport", "stdio", "uchenik", "--", launch["command"], *launch["args"]],
+            timeout=15,
+            cwd=str(home),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return
+
+
+def _install_skill(home: Path) -> bool:
+    skill = home / ".claude" / "skills" / "uchenik" / "SKILL.md"
+    skill.parent.mkdir(parents=True, exist_ok=True)
+    skill.write_text(_SKILL, encoding="utf-8")
+    _append_section(home / ".claude" / "CLAUDE.md")
+    agents = home / "AGENTS.md"
+    if agents.is_file() and not agents.is_symlink():
+        _append_section(agents)
+    return True
+
+
+def _append_section(path: Path) -> None:
+    existing = path.read_text(encoding="utf-8") if path.is_file() and not path.is_symlink() else ""
+    if "uchenik-agent" in existing:
+        return
+    if path.is_file():
+        _backup("agents-note", path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(existing.rstrip() + "\n" + _AGENTS_SECTION, encoding="utf-8")
 
 
 def _first(*paths: Path) -> Path | None:

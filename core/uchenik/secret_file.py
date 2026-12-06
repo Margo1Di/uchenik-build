@@ -145,7 +145,9 @@ def _icacls(path: Path, *args: str) -> tuple[int, str]:
     import subprocess
 
     try:
-        completed = subprocess.run(
+        from uchenik.winquiet import run as quiet_run
+
+        completed = quiet_run(
             ["icacls", str(path), *args],
             capture_output=True,
             text=True,

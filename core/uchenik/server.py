@@ -11,10 +11,11 @@ from urllib.parse import urlparse
 from uchenik import __version__
 from uchenik.backup import create_backup, list_backups, restore_backup
 from uchenik.browser import open_course, read_course, read_open_page
-from uchenik.capture import capture_once, start_recording, status as capture_status, stop_recording
-from uchenik.connect import connect_app, list_apps, snippet, undo_app
+from uchenik.capture import ask_screen, capture_once, remember_moment, start_recording, status as capture_status, stop_recording
+from uchenik.connect import connect_app, connect_vscode_bundle, list_apps, open_install, snippet, undo_app
 from uchenik.mcp_http import handle as mcp_http
 from uchenik.dialogue import MODEL_CALLS
+from uchenik.kurs import adopt, drop, entered, open_cabinet, set_pause, view as kurs_view
 from uchenik.learn import import_course, import_directory, import_files
 from uchenik.paths import ui_dir
 from uchenik.loopback import append_audio, mark_moment, sound_status, start_listen
@@ -135,6 +136,9 @@ class Handler(BaseHTTPRequestHandler):
         if parsed.path == "/v1/program":
             self._send(200, catalog())
             return
+        if parsed.path == "/v1/kurs":
+            self._send(200, kurs_view())
+            return
         if parsed.path == "/v1/webinar":
             self._send(200, sound_status())
             return
@@ -175,11 +179,17 @@ class Handler(BaseHTTPRequestHandler):
             return
         if parsed.path == "/v1/settings":
             try:
+                if payload.get("check_mind"):
+                    from uchenik.mind import check_route
+
+                    self._send(200, check_route())
+                    return
                 saved = save_settings(
                     base_url=payload.get("base_url"),
                     model=payload.get("model"),
                     api_key=payload.get("api_key") if "api_key" in payload else None,
                     clear_key=bool(payload.get("clear_key")),
+                    seller=payload.get("seller") if "seller" in payload else None,
                 )
             except ValueError as exc:
                 self._send(400, {"error": str(exc)})
@@ -277,6 +287,12 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, mcp_http(payload))
             return
         if parsed.path == "/v1/connect":
+            if payload.get("vscode"):
+                self._send(200, connect_vscode_bundle())
+                return
+            if payload.get("install"):
+                self._send(200, open_install(str(payload.get("install"))))
+                return
             app_id = str(payload.get("id") or "")
             result = undo_app(app_id) if payload.get("undo") else connect_app(app_id)
             self._send(200, result)
@@ -303,6 +319,25 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(200, download_update())
                 return
             self._send(200, create_backup())
+            return
+        if parsed.path == "/v1/kurs":
+            try:
+                if payload.get("url"):
+                    result = open_cabinet(str(payload.get("url") or ""))
+                elif payload.get("entered"):
+                    result = entered()
+                elif "pause" in payload:
+                    result = set_pause(bool(payload.get("pause")))
+                elif payload.get("adopt"):
+                    result = adopt(str(payload.get("adopt")))
+                elif payload.get("drop"):
+                    result = drop(str(payload.get("drop")))
+                else:
+                    raise ValueError("Не понял шаг курса.")
+            except ValueError as exc:
+                self._send(400, {"error": str(exc)})
+                return
+            self._send(200, result)
             return
         if parsed.path == "/v1/program":
             try:
@@ -333,6 +368,20 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if payload.get("mark"):
                 self._send(200, mark_moment(str(payload.get("mark"))))
+                return
+            if payload.get("keep"):
+                db = connect()
+                try:
+                    self._send(200, remember_moment(db))
+                finally:
+                    db.close()
+                return
+            if payload.get("ask"):
+                db = connect()
+                try:
+                    self._send(200, ask_screen(db))
+                finally:
+                    db.close()
                 return
             db = connect()
             try:

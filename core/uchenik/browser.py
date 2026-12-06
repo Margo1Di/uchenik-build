@@ -18,6 +18,7 @@ from pathlib import Path
 from urllib.parse import unquote, urljoin, urlsplit, urlunsplit
 
 from uchenik.paths import data_dir
+from uchenik.winquiet import popen as quiet_popen
 
 PORT = 9222
 MAX_LESSONS = 40
@@ -114,11 +115,12 @@ def open_course(url: str) -> dict:
     executable, label = browser
     profile = data_dir() / "browser-profile"
     profile.mkdir(parents=True, exist_ok=True)
-    subprocess.Popen(
+    quiet_popen(
         [
             executable,
             f"--remote-debugging-port={PORT}",
             "--remote-debugging-address=127.0.0.1",
+            "--remote-allow-origins=*",
             f"--user-data-dir={profile}",
             "--no-first-run",
             "--no-default-browser-check",

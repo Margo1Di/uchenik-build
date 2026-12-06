@@ -17,6 +17,7 @@
       <div class="brand"><span class="logo" aria-hidden="true">
         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m2 9 10-5 10 5-10 5-10-5Z"/><path d="M6 11v5c3 3 9 3 12 0v-5M22 9v6"/></svg>
       </span>ученик.</div>
+      <p id="where" class="muted">Главная</p>
       <div class="headright">
         <button class="btn" type="button" id="theme">Тёмная</button>
         <button class="btn" type="button" data-go="activity">История</button>
@@ -36,26 +37,27 @@
         <div id="wizard-1">
           <p>Как тебя зовут?</p>
           <input class="field" id="wizard-name" aria-label="Имя" placeholder="Имя">
-          <button class="btn primary" type="button" id="wizard-next-1">Дальше</button>
         </div>
         <div id="wizard-2" hidden>
-          <p>Подключи нейросеть: впиши ключ или найди программы, которые уже стоят.</p>
+          <p>Подключи нейросеть: впиши ключ или нажми «Подключить» у программы, которая уже стоит.</p>
           <label>Ключ<br><input class="field full" id="wizard-key" type="password" autocomplete="off"></label>
           <div class="row section">
             <button class="btn primary" type="button" id="wizard-save-key">Сохранить ключ</button>
-            <button class="btn" type="button" data-go="connect">Найти программы</button>
           </div>
-          <button class="btn" type="button" id="wizard-next-2">Дальше</button>
+          <div id="wizard-apps"></div>
+          <p id="wizard-connect-status" role="status"></p>
         </div>
         <div id="wizard-3" hidden>
           <p>Подключи Telegram одной кнопкой. Нужен уже открытый Telegram Desktop.</p>
           <button class="btn primary" type="button" id="wizard-telegram">Подключить Telegram</button>
           <p id="wizard-telegram-status" role="status"></p>
-          <button class="btn" type="button" id="wizard-next-3">Дальше</button>
         </div>
         <div id="wizard-4" hidden>
           <p>Готово. Дальше жми «Что делать сейчас».</p>
-          <button class="btn primary" type="button" id="wizard-done">Готово</button>
+        </div>
+        <div id="wizard-bar">
+          <button class="btn" type="button" id="wizard-back">← Назад</button>
+          <button class="btn primary" type="button" id="wizard-go">Дальше</button>
         </div>
       </div>
       <div id="home-after">
@@ -111,16 +113,30 @@
     </section>
 
     <section id="learning" hidden>
+      <button class="btn back" type="button" data-go="home">← Назад</button>
       <h1>Учёба</h1>
       <p class="muted">Вебинар, уроки программы и кадр экрана.</p>
       <div class="section">
         <h2>Вебинар</h2>
         <div class="row">
           <button class="btn primary" type="button" id="webinar-start">Я на вебинаре</button>
-          <button class="btn" type="button" id="webinar-save">Вот это сохрани</button>
-          <button class="btn" type="button" id="webinar-ask" data-go="chat">Спросить по экрану</button>
           <button class="btn" type="button" id="webinar-stop">Закончить</button>
         </div>
+        <div class="stack">
+          <div>
+            <button class="btn" type="button" id="webinar-shot">Снять кадр</button>
+            <p class="muted">Сохранит то, что сейчас на экране</p>
+          </div>
+          <div>
+            <button class="btn" type="button" id="webinar-save">Вот это сохрани</button>
+            <p class="muted">Отметит важный момент: кадр + слова этой минуты</p>
+          </div>
+          <div>
+            <button class="btn" type="button" id="webinar-ask">Спросить по экрану</button>
+            <p class="muted">Спросит твою нейросеть про то, что сейчас на экране</p>
+          </div>
+        </div>
+        <div id="webinar-proof"></div>
         <p id="webinar-sound" role="status"></p>
         <p id="webinar-status" role="status"></p>
       </div>
@@ -132,11 +148,31 @@
         <p id="program-note" role="status"></p>
         <div id="program-list" class="section"></div>
       </div>
+      <div class="section" id="kurs">
+        <h2>Пройти курс</h2>
+        <p>Вставь адрес кабинета. Откроется своё окно. Войди там сам и нажми «Я вошёл». Пароль я не вижу и не храню.</p>
+        <div class="row">
+          <input class="field" id="kurs-url" type="url" placeholder="Адрес кабинета" aria-label="Адрес кабинета" style="min-width:240px">
+          <button class="btn primary" type="button" id="kurs-open">Пройти курс</button>
+          <button class="btn" type="button" id="kurs-entered">Я вошёл</button>
+          <button class="btn" type="button" id="kurs-pause">Пауза</button>
+        </div>
+        <p id="kurs-status" role="status"></p>
+        <div id="kurs-opis"></div>
+        <h2 id="kurs-offers-title">Предложения</h2>
+        <div id="kurs-offers"></div>
+      </div>
     </section>
 
     <section id="chat" hidden>
+      <button class="btn back" type="button" data-go="home">← Назад</button>
       <h1>Общение</h1>
-      <p class="muted">Напиши вопрос или нажми «Говорить».</p>
+      <p>Здесь ты разговариваешь с Учеником голосом или текстом</p>
+      <div class="row section">
+        <button class="btn" type="button" data-example="Что было на прошлом уроке?">Что было на прошлом уроке?</button>
+        <button class="btn" type="button" data-example="Объясни, как подключить ключ">Объясни, как подключить ключ</button>
+        <button class="btn" type="button" data-example="Дай домашку">Дай домашку</button>
+      </div>
       <div id="turns" class="section"></div>
       <div id="voice-fix" class="section" hidden></div>
       <p id="voice-note" class="muted" role="status"></p>
@@ -149,6 +185,7 @@
     </section>
 
     <section id="knowledge" hidden>
+      <button class="btn back" type="button" data-go="home">← Назад</button>
       <div id="knowledge-list">
         <h1>Моя энциклопедия</h1>
         <p class="muted">Напиши слово из урока и нажми поиск. Открытая запись — это кусок твоего материала.</p>
@@ -174,6 +211,7 @@
     </section>
 
     <section id="notes" hidden>
+      <button class="btn back" type="button" data-go="home">← Назад</button>
       <h1>Заметки</h1>
       <p class="muted">Напиши мысль и нажми «Сохранить заметку».</p>
       <form class="stack section" id="note-form" style="max-width:640px">
@@ -185,6 +223,7 @@
     </section>
 
     <section id="skills" hidden>
+      <button class="btn back" type="button" data-go="home">← Назад</button>
       <div id="skill-list-wrap">
         <h1>Навыки</h1>
         <p class="muted">Здесь навыки из твоих уроков. Нажми навык, чтобы открыть его.</p>
@@ -201,6 +240,7 @@
     </section>
 
     <section id="development" hidden>
+      <button class="btn back" type="button" data-go="home">← Назад</button>
       <div id="proposal-list-wrap">
         <h1>Развитие</h1>
         <p class="muted">Здесь идеи, что изменить. Ничего не применится, пока ты не нажмёшь «Одобрить».</p>
@@ -217,6 +257,7 @@
     </section>
 
     <section id="connect" hidden>
+      <button class="btn back" type="button" data-go="home">← Назад</button>
       <h1>Подключить к нейросети</h1>
       <p class="muted">Нажми «Подключить» у программы, которая уже стоит у тебя.</p>
       <div id="connect-apps" class="section"></div>
@@ -230,6 +271,7 @@
     </section>
 
     <section id="telegram" hidden>
+      <button class="btn back" type="button" data-go="home">← Назад</button>
       <h1>Telegram</h1>
       <p class="muted">Нажми «Подключить Telegram». Я найду Telegram Desktop на этом компьютере и сделаю отдельный вход. Файлы Telegram не копируются.</p>
       <button class="btn primary" type="button" id="tg-connect">Подключить Telegram</button>
@@ -245,16 +287,24 @@
     </section>
 
     <section id="settings" hidden>
+      <button class="btn back" type="button" data-go="home">← Назад</button>
       <h1>Настройки</h1>
-      <p class="muted">Впиши адрес и ключ, которые дал продавец, и нажми «Сохранить».</p>
+      <p id="mind-line" class="connected-mark">Думает через: пока не выбрано</p>
+      <button class="btn" type="button" id="mind-check">Проверить</button>
+      <p class="muted">Вставь ключ и выбери, где купил. Адрес и модель подставятся сами.</p>
       <div class="row section">
+        <button class="btn primary" type="button" id="connect-vscode">Подключить к VS Code</button>
         <button class="btn" type="button" data-go="connect">Найти программы</button>
         <button class="btn" type="button" data-go="telegram">Подключить Telegram</button>
       </div>
       <form class="stack section" id="settings-form" style="max-width:640px">
-        <label>Адрес (Base URL) от продавца ключа<br><input class="field full" id="base-url" autocomplete="off" placeholder="https://адрес-от-продавца/v1"></label>
-        <label>Модель<br><input class="field full" id="model" autocomplete="off" placeholder="Имя модели у продавца ключа"></label>
-        <label>Ключ<br><input class="field full" id="api-key" type="password" autocomplete="off" placeholder="Оставь пустым, если не меняешь"></label>
+        <label>Где купил<br><select class="field full" id="seller" aria-label="Где купил"></select></label>
+        <label>Ключ<br><input class="field full" id="api-key" type="password" autocomplete="off" placeholder="Вставь ключ"></label>
+        <details>
+          <summary>Для опытных</summary>
+          <label>Адрес (Base URL) от продавца ключа<br><input class="field full" id="base-url" autocomplete="off" placeholder="Подставится само"></label>
+          <label>Модель<br><input class="field full" id="model" autocomplete="off" placeholder="Подставится сама"></label>
+        </details>
         <div class="row">
           <button class="btn primary" type="submit">Сохранить</button>
           <button class="btn" type="button" id="clear-key">Удалить ключ</button>
@@ -263,8 +313,8 @@
       </form>
       <p id="settings-status" class="section" role="status"></p>
       <div class="section" style="max-width:640px">
-        <h2>Копия и обновление</h2>
-        <p class="muted">Нажми «Сделать копию», чтобы сохранить занятия и кадры на этом компьютере. Ключ в копию не входит.</p>
+        <h2>Резервная копия знаний</h2>
+        <p class="muted">Если нажать, занятия и кадры сохранятся на этом компьютере. Ключ в копию не входит.</p>
         <div class="row">
           <button class="btn" type="button" id="backup-create">Сделать копию</button>
           <button class="btn" type="button" id="backup-restore">Вернуть последнюю</button>
@@ -275,20 +325,29 @@
       </div>
       <div class="section" style="max-width:640px">
         <h2>Речь</h2>
-        <p class="muted">В первый раз я скачаю распознавание, около 23 МБ. Если ты на созвоне, другие тебя слышат: я их микрофон не выключаю.</p>
-        <div class="row">
-          <button class="btn" type="button" id="voice-mic-switch">Микрофон</button>
-          <button class="btn" type="button" id="voice-private">Говорю только сюда</button>
-          <button class="btn" type="button" id="voice-call">Я на созвоне</button>
-          <button class="btn" type="button" id="voice-quiet">Тихий режим</button>
-          <button class="btn" type="button" id="voice-tts">Отвечать голосом</button>
-        </div>
+        <p>Говорить можно с главной: сказанное останется в чате.</p>
+        <details>
+          <summary>Для опытных</summary>
+          <p class="muted">Выключить микрофон — я перестану слушать, пока снова не разрешишь.</p>
+          <p class="muted">Говорю только сюда — слушаю только это окно, не другие программы.</p>
+          <p class="muted">Я на созвоне — не занимаю микрофон, чтобы тебя слышали собеседники.</p>
+          <p class="muted">Тихий режим — не говорю вслух, только пишу.</p>
+          <p class="muted">Отвечать голосом — отвечаю вслух, не только текстом.</p>
+          <div class="row">
+            <button class="btn" type="button" id="voice-mic-switch">Выключить микрофон</button>
+            <button class="btn" type="button" id="voice-private">Говорю только сюда</button>
+            <button class="btn" type="button" id="voice-call">Я на созвоне</button>
+            <button class="btn" type="button" id="voice-quiet">Тихий режим</button>
+            <button class="btn" type="button" id="voice-tts">Отвечать голосом</button>
+          </div>
+        </details>
         <p id="voice-settings-note" class="muted section" role="status"></p>
       </div>
     </section>
 
     <section id="activity" hidden>
-      <h1>Деятельность</h1>
+      <button class="btn back" type="button" data-go="home">← Назад</button>
+      <h1>История</h1>
       <p class="muted">Здесь видно, что я уже сделал.</p>
       <div id="tasks" class="section"></div>
       <h2 class="section">Расписание</h2>

@@ -263,24 +263,10 @@ def _summarize(transcript: str) -> str:
     if not transcript.strip():
         return ""
     try:
-        from uchenik.settings import load_public, read_key
+        from uchenik.mind import complete_user
 
-        key = read_key()
-        public = load_public()
-        base = str(public.get("base_url") or "").strip()
-        model = str(public.get("model") or "").strip()
-        if not (key and base and model):
-            return ""
-        from uchenik.dialogue import openai_complete
-
-        return openai_complete(
-            base,
-            key,
-            model,
-            [{
-                "role": "user",
-                "content": "По расшифровке вебинара напиши три коротких блока: Конспект, Шаги, Домашка.\n\n" + transcript[:6000],
-            }],
+        return complete_user(
+            "По расшифровке вебинара напиши три коротких блока: Конспект, Шаги, Домашка.\n\n" + transcript[:6000]
         ).strip()
     except Exception:
         return ""

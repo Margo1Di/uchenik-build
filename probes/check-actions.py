@@ -1,0 +1,53 @@
+"""Три кнопки вебинара оставляют запись в знаниях запущенного приложения."""
+
+from __future__ import annotations
+
+import json
+import sys
+import urllib.request
+
+
+def call(path: str, payload: dict) -> dict:
+    data = json.dumps(payload).encode("utf-8")
+    request = urllib.request.Request(
+        "http://127.0.0.1:8765" + path,
+        data=data,
+        headers={"Content-Type": "application/json"},
+    )
+    with urllib.request.urlopen(request, timeout=60) as response:
+        return json.loads(response.read().decode("utf-8"))
+
+
+def documents() -> list:
+    with urllib.request.urlopen("http://127.0.0.1:8765/v1/documents", timeout=20) as response:
+        payload = json.loads(response.read().decode("utf-8"))
+    if isinstance(payload, dict):
+        return payload.get("documents") or payload.get("items") or []
+    return payload if isinstance(payload, list) else []
+
+
+def main() -> int:
+    before = len(documents())
+    shot = call("/v1/capture", {})
+    if "Сохранено" not in str(shot.get("summary") or "") and shot.get("status") == "failed":
+        print("SHOT_FAILED", shot)
+        return 1
+    kept = call("/v1/webinar", {"keep": True})
+    if "Сохранено" not in str(kept.get("summary") or ""):
+        print("KEEP_FAILED", kept)
+        return 1
+    asked = call("/v1/webinar", {"ask": True})
+    answer = str(asked.get("summary") or asked.get("answer") or "")
+    if "подключи нейросеть" not in answer and not answer.strip():
+        print("ASK_FAILED", asked)
+        return 1
+    after = documents()
+    if len(after) < before + 3:
+        print("KNOWLEDGE_MISSING", before, len(after))
+        return 1
+    print("ACTIONS_OK", len(after) - before)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

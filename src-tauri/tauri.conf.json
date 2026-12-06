@@ -29,6 +29,12 @@
     "macOS": {
       "infoPlist": "macos/Info.plist"
     },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "installerHooks": "windows/hooks.nsi"
+      }
+    },
     "resources": {
       "macos/ru.lproj/": "ru.lproj/"
     },

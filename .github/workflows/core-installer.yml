@@ -212,6 +212,9 @@ jobs:
         run: |
           set -euo pipefail
           python -m pip install --disable-pip-version-check pyinstaller==6.16.0
+          mkdir -p "${{ runner.temp }}/model-home"
+          if command -v cygpath >/dev/null; then export UCHENIK_HOME="$(cygpath -w "${{ runner.temp }}/model-home")"; else export UCHENIK_HOME="${{ runner.temp }}/model-home"; fi
+          PYTHONPATH=core python -m uchenik voice-fetch
           if [ "$(uname)" = "Darwin" ]; then python probes/rename-python-bundle.py; fi
           audio_flags=""
           if [ "${{ matrix.os }}" = "windows-latest" ]; then
@@ -223,6 +226,8 @@ jobs:
             --add-data "ui${{ matrix.sep }}ui" \
             --add-data "program${{ matrix.sep }}program" \
             --add-data "program${{ matrix.sep }}uchenik/cards" \
+            --add-data "vendor/shtirlits${{ matrix.sep }}shtirlits" \
+            --add-data "${{ runner.temp }}/model-home/models${{ matrix.sep }}models" \
             --collect-submodules uchenik \
             --hidden-import openai \
             --hidden-import mcp.server.fastmcp \
@@ -231,7 +236,10 @@ jobs:
             --hidden-import keyring \
             --collect-submodules keyring \
             --hidden-import telethon \
+            --collect-submodules telethon \
             --hidden-import opentele2 \
+            --collect-submodules opentele2 \
+            --hidden-import tgcrypto \
             --hidden-import sherpa_onnx \
             --collect-all sherpa_onnx \
             --collect-all av \
@@ -251,6 +259,11 @@ jobs:
           done
           if [ -f dist/uchenik-core.exe ]; then taskkill //F //PID "$catalog_pid" >/dev/null 2>&1 || taskkill //F //IM uchenik-core.exe >/dev/null 2>&1 || true; else kill "$catalog_pid" >/dev/null 2>&1 || true; fi
           if [ "$catalog_ok" != "1" ]; then echo "CATALOG_MISSING"; cat "$catalog_home/core.log" || true; exit 1; fi
+          if [ -f dist/uchenik-core.exe ]; then frozen_bin="./dist/uchenik-core.exe"; else frozen_bin="./dist/uchenik-core"; fi
+          profile="${RUNNER_TEMP}/Профиль-Ученика"
+          wav="${GITHUB_WORKSPACE}/core/tests/fixtures/ru-short.wav"
+          if command -v cygpath >/dev/null; then profile="$(cygpath -w "$profile")"; wav="$(cygpath -w "$wav")"; fi
+          python3 probes/check-frozen.py "$frozen_bin" "$profile" "$wav"
           mkdir -p src-tauri/binaries
           if [ "${{ matrix.os }}" = "windows-latest" ]; then
             cp dist/uchenik-core.exe "src-tauri/binaries/uchenik-core-${{ matrix.target }}.exe"
@@ -278,6 +291,9 @@ jobs:
             cp dist/uchenik-core "src-tauri/binaries/uchenik-core-${{ matrix.target }}"
             chmod +x "src-tauri/binaries/uchenik-core-${{ matrix.target }}"
             echo '{"note":"frozen measure skipped on macOS before the window screenshot"}' > measure-frozen.json
+            mkdir -p "${RUNNER_TEMP}/uchenik-voice"
+            export UCHENIK_HOME="${RUNNER_TEMP}/uchenik-voice"
+            ./dist/uchenik-core voice-fetch
           fi
       - name: Install Tauri CLI
         shell: bash
@@ -321,6 +337,22 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          voice_home="${RUNNER_TEMP}/uchenik-voice"
+          mkdir -p "$voice_home"
+          if command -v cygpath >/dev/null; then
+            export UCHENIK_HOME="$(cygpath -w "$voice_home")"
+          else
+            export UCHENIK_HOME="$voice_home"
+          fi
+          if [ -d "$voice_home/models" ]; then
+            if [ "${{ matrix.os }}" = "windows-latest" ]; then
+              dest="${APPDATA:-$HOME/AppData/Roaming}/Uchenik/models"
+            else
+              dest="$HOME/Library/Application Support/Uchenik/models"
+            fi
+            mkdir -p "$dest"
+            cp -a "$voice_home/models/." "$dest/" || true
+          fi
           if [ "${{ matrix.os }}" = "windows-latest" ]; then
             powershell.exe -NoProfile -ExecutionPolicy Bypass -File probes/capture-window.ps1
           else
@@ -350,12 +382,52 @@ jobs:
             app-activity.png
             app-home-ready.png
             app-shtirlits.png
+            app-opis.png
+            app-predlozheniya.png
             window-list.txt
       - name: Upload installer
         uses: actions/upload-artifact@v4
         with:
           name: installer-${{ matrix.target }}
           path: dist-release/*
+      - name: Publish Windows draft without waiting for Mac
+        if: matrix.os == 'windows-latest' && github.ref == 'refs/heads/main' && github.repository == 'Margo1Di/uchenik-build'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          version=$(python3 -c 'import json; print(json.load(open("src-tauri/tauri.conf.json"))["version"])')
+          tag="uchenik-v${version}-${{ github.run_id }}"
+          python3 -c 'import zipfile; from pathlib import Path; z=zipfile.ZipFile("dist-release/Uchenik_windows-evidence.zip","w");
+[z.write(name) for name in ("app-opis.png","app-predlozheniya.png","app-learning.png") if Path(name).is_file()]'
+          gh release create "$tag" \
+            --draft \
+            --prerelease \
+            --title "Ученик ${version}" \
+            --notes "Черновик. Windows уже здесь, Mac догружаются в этот же черновик. Подписи нет." \
+            "dist-release/Uchenik_${version}_windows-setup.exe" \
+            "dist-release/Uchenik_windows-evidence.zip"
+      - name: Add Mac installer to the same draft
+        if: matrix.os != 'windows-latest' && github.ref == 'refs/heads/main' && github.repository == 'Margo1Di/uchenik-build'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          version=$(python3 -c 'import json; print(json.load(open("src-tauri/tauri.conf.json"))["version"])')
+          tag="uchenik-v${version}-${{ github.run_id }}"
+          name="${{ matrix.installer }}"
+          name="${name/VERSION/$version}"
+          ready=0
+          for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40; do
+            if gh release view "$tag" >/dev/null 2>&1; then ready=1; break; fi
+            sleep 15
+          done
+          test "$ready" = "1"
+          python3 -c 'import zipfile; from pathlib import Path; z=zipfile.ZipFile("dist-release/evidence-${{ matrix.target }}.zip","w");
+[z.write(name) for name in ("app-opis.png","app-predlozheniya.png") if Path(name).is_file()]'
+          gh release upload "$tag" "dist-release/${name}" "dist-release/evidence-${{ matrix.target }}.zip" --clobber
 
   release:
     if: github.repository == 'Margo1Di/uchenik-build' && github.ref == 'refs/heads/main'
@@ -381,11 +453,20 @@ jobs:
           test -f "dist-release/Uchenik_${version}_windows-setup.exe"
           test -f "dist-release/Uchenik_${version}_mac-apple-silicon.dmg"
           test -f "dist-release/Uchenik_${version}_mac-intel.dmg"
-          gh release create "uchenik-v${version}-${{ github.run_id }}" \
-            --draft \
-            --prerelease \
-            --title "Ученик ${version}" \
-            --notes "Один черновик на прогон. Три установщика с латинскими именами. Подписи нет." \
-            "dist-release/Uchenik_${version}_windows-setup.exe" \
-            "dist-release/Uchenik_${version}_mac-apple-silicon.dmg" \
-            "dist-release/Uchenik_${version}_mac-intel.dmg"
+          tag="uchenik-v${version}-${{ github.run_id }}"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" \
+              "dist-release/Uchenik_${version}_windows-setup.exe" \
+              "dist-release/Uchenik_${version}_mac-apple-silicon.dmg" \
+              "dist-release/Uchenik_${version}_mac-intel.dmg" \
+              --clobber
+          else
+            gh release create "$tag" \
+              --draft \
+              --prerelease \
+              --title "Ученик ${version}" \
+              --notes "Один черновик на прогон. Три установщика с латинскими именами. Подписи нет." \
+              "dist-release/Uchenik_${version}_windows-setup.exe" \
+              "dist-release/Uchenik_${version}_mac-apple-silicon.dmg" \
+              "dist-release/Uchenik_${version}_mac-intel.dmg"
+          fi

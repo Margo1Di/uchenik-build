@@ -8,7 +8,7 @@ from pathlib import Path
 
 os.environ.setdefault("UCHENIK_HOME", tempfile.mkdtemp(prefix="uchenik-connect-"))
 
-from uchenik.connect import connect_app, list_apps, snippet, undo_app  # noqa: E402
+from uchenik.connect import connect_app, connect_vscode_bundle, list_apps, snippet, undo_app  # noqa: E402
 from uchenik.mcp_http import handle  # noqa: E402
 
 
@@ -42,6 +42,29 @@ class ConnectTests(unittest.TestCase):
         restored = json.loads(config.read_text(encoding="utf-8"))
         self.assertNotIn("uchenik", restored["servers"])
         self.assertEqual(restored["servers"]["other"]["command"], "keep")
+
+    def test_vscode_button_keeps_other_servers_and_writes_skill(self):
+        folder = self.home / "Library" / "Application Support" / "Code" / "User"
+        folder.mkdir(parents=True)
+        config = folder / "mcp.json"
+        config.write_text(json.dumps({"servers": {"other": {"command": "keep"}}}), encoding="utf-8")
+        claude = self.home / ".claude.json"
+        claude.write_text(json.dumps({"mcpServers": {"foreign": {"command": "stay"}}}), encoding="utf-8")
+        agents = self.home / "AGENTS.md"
+        agents.write_text("# Своё\n", encoding="utf-8")
+        result = connect_vscode_bundle(self.home, "Darwin")
+        self.assertEqual(result["status"], "completed")
+        saved = json.loads(config.read_text(encoding="utf-8"))
+        self.assertEqual(saved["servers"]["other"]["command"], "keep")
+        self.assertIn("uchenik", saved["servers"])
+        claude_saved = json.loads(claude.read_text(encoding="utf-8"))
+        self.assertEqual(claude_saved["mcpServers"]["foreign"]["command"], "stay")
+        self.assertIn("uchenik", claude_saved["mcpServers"])
+        self.assertTrue((self.home / ".claude" / "skills" / "uchenik" / "SKILL.md").is_file())
+        text = agents.read_text(encoding="utf-8")
+        self.assertIn("# Своё", text)
+        self.assertIn("Ученик, пройди курс", text)
+        self.assertNotIn("0.0.0.0", result["summary"])
 
     def test_http_mcp_searches_without_a_model(self):
         answer = handle({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})

@@ -75,5 +75,35 @@ Save-Page "settings" "app-settings.png"
 Save-Page "activity" "app-activity.png"
 Save-Page "ready" "app-home-ready.png"
 Save-Page "shtirlits" "app-shtirlits.png"
+python probes/check-actions.py
+if ($LASTEXITCODE -ne 0) { Write-Output "ACTIONS_FAILED"; exit 1 }
+function Get-WindowTitles {
+  @(Get-Process | Where-Object { $_.MainWindowTitle } | ForEach-Object { "$($_.ProcessName)|$($_.MainWindowTitle)" })
+}
+$before = Get-WindowTitles
+try {
+  Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8765/v1/webinar" -ContentType "application/json" -Body '{"start":true}' | Out-Null
+  Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8765/v1/capture" -ContentType "application/json" -Body '{"start":true}' | Out-Null
+} catch {
+  Write-Output "WEBINAR_START_FAILED"
+  exit 1
+}
+Start-Sleep -Seconds 60
+$after = Get-WindowTitles
+Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8765/v1/webinar" -ContentType "application/json" -Body '{"text":""}' | Out-Null
+Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8765/v1/capture" -ContentType "application/json" -Body '{"stop":true}' | Out-Null
+$fresh = $after | Where-Object { $before -notcontains $_ -and $_ -match "powershell|cmd|python|ffmpeg|conhost|WindowsTerminal|wt" }
+if ($fresh) {
+  Write-Output "CONSOLE_WINDOW $($fresh -join ', ')"
+  exit 1
+}
+$core = Get-ChildItem -Path $exe.DirectoryName -Filter "*uchenik-core*.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+if (-not $core) {
+  Write-Output "NO_INSTALLED_CORE"
+  exit 1
+}
+$profile = Join-Path $env:TEMP "Профиль-Ученика"
+python probes/check-frozen.py $core.FullName $profile (Join-Path (Get-Location) "core\tests\fixtures\ru-short.wav")
+if ($LASTEXITCODE -ne 0) { Write-Output "INSTALLED_CHECK_FAILED"; exit 1 }
 Get-Process | Where-Object { $_.ProcessName -match "uchenik" } | Stop-Process -Force -ErrorAction SilentlyContinue
 exit 0

@@ -67,7 +67,9 @@ def _run_gh(args: list[str], timeout: int) -> subprocess.CompletedProcess[str] |
     if not gh:
         return None
     try:
-        return subprocess.run(
+        from uchenik.winquiet import run as quiet_run
+
+        return quiet_run(
             [gh, *args],
             capture_output=True,
             text=True,

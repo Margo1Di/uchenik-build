@@ -8,15 +8,52 @@ from pathlib import Path
 
 
 def tools_dir() -> Path:
-    root = Path(__file__).resolve().parents[2] / "vendor" / "shtirlits"
     name = "macos" if sys.platform == "darwin" else "windows"
-    folder = root / name / "tools"
-    if not folder.is_dir():
+    candidates = []
+    if getattr(sys, "frozen", False):
+        root = Path(getattr(sys, "_MEIPASS", ""))
+        candidates.append(root / "shtirlits" / name / "tools")
+    here = Path(__file__).resolve()
+    candidates.append(here.parents[2] / "vendor" / "shtirlits" / name / "tools")
+    candidates.append(here.parents[1] / "shtirlits" / name / "tools")
+    folder = None
+    for candidate in candidates:
+        if candidate.is_dir() and (candidate / "desktop_login.py").is_file():
+            folder = candidate
+            break
+    if folder is None:
         raise ValueError("Файлы входа Штирлица не лежат в поставке.")
     path = str(folder)
     if path not in sys.path:
         sys.path.insert(0, path)
     return folder
+
+
+def probe_login(folder: str) -> str:
+    """Тот же вход, что кнопка, но в указанную папку. Для проверки поставки."""
+    tools_dir()
+    from analytics import Invalid
+    from desktop_login import DesktopBackend, login_desktop
+
+    DesktopBackend()
+
+    class Dialogs:
+        def desktop_setup(self):
+            return {"folder": folder, "passcode": None, "password": None}
+
+        def confirm_reconnect(self, name):
+            return False
+
+        def desktop_account(self, count):
+            return None
+
+    try:
+        asyncio.run(login_desktop(Dialogs()))
+    except Invalid as exc:
+        return str(exc)
+    except ValueError as exc:
+        return str(exc)
+    return "connected"
 
 
 def found_folder():

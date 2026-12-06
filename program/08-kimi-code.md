@@ -1,9 +1,9 @@
 ---
 name: Kimi Code
 win:
-  - ~/.vscode/extensions/moonshot*
+  - ~/.vscode/extensions/moonshot-ai.kimi-code-*
 mac:
-  - ~/.vscode/extensions/moonshot*
+  - ~/.vscode/extensions/moonshot-ai.kimi-code-*
 ---
 # Kimi Code
 **Зачем.** Kimi Code — расширение VS Code, в котором нейросеть работает с файлами папки. Оно не привязано только к Kimi: через адрес продавца в него можно подключить и другие нейросети.
