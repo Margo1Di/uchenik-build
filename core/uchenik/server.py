@@ -17,6 +17,8 @@ from uchenik.browser import open_course, read_course, read_open_page
 from uchenik.capture import ask_screen, capture_once, remember_moment, start_recording, status as capture_status, stop_recording
 from uchenik.connect import handle_request, list_apps, snippet
 from uchenik.mcp_http import handle as mcp_http
+from uchenik.mcp_tasks import http_task
+from uchenik.notify import test_channel
 from uchenik.dialogue import MODEL_CALLS
 from uchenik.kurs import adopt, drop, entered, open_cabinet, set_pause, view as kurs_view
 from uchenik.learn import import_course, import_files
@@ -24,6 +26,7 @@ from uchenik.paths import ui_dir
 from uchenik.loopback import append_audio, mark_moment, sound_status, start_listen
 from uchenik.program import add_from_folder, catalog, finish_webinar, mark_done, remove_card
 from uchenik.settings import load_public, save_settings
+from uchenik.kb.errors import KbError, fail_body
 from uchenik.kb.http import handle_get, handle_post
 from uchenik.learning_http import try_get as learning_get
 from uchenik.learning_http import try_post as learning_post
@@ -125,7 +128,7 @@ class Handler(BaseHTTPRequestHandler):
                 return False
             return True
         human_only = (
-            path in {"/v1/settings", "/v1/connect", "/v1/backup"}
+            path in {"/v1/settings", "/v1/connect", "/v1/backup", "/v1/notifications/test"}
             or path.startswith("/v1/human-approval")
             or path.startswith("/v1/runtime")
             or path in {"/v1/webinar/plan", "/v1/ledger"}
@@ -230,6 +233,10 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(200, {"tasks": list_tasks(db)})
             finally:
                 db.close()
+            return
+        task = http_task("GET", parsed.path, None)
+        if task is not None:
+            self._send(task[0], task[1])
             return
         self._static(parsed.path)
 
@@ -526,6 +533,16 @@ class Handler(BaseHTTPRequestHandler):
             finally:
                 db.close()
             self._send(200, result)
+            return
+        task = http_task("POST", parsed.path, payload)
+        if task is not None:
+            self._send(task[0], task[1])
+            return
+        if parsed.path == "/v1/notifications/test":
+            try:
+                self._send(200, test_channel(str(payload.get("channel") or "")))
+            except KbError as exc:
+                self._send(exc.status, fail_body(exc))
             return
         if parsed.path == "/v1/browser/course":
             found = read_course()

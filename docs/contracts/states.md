@@ -11,6 +11,10 @@
 | Task | running | аренда протухла, эффекта нет | queued |
 | Task | running | аренда протухла, контрольная точка есть | completed |
 | Task | running / queued | отмена после фактической остановки | cancelled |
+| Task | queued, cancelled, failed, completed | продолжение с той же версией | queued, событие task.queued |
+| Task | любая | отмена или продолжение с чужой версией | запись не меняется, CONFLICT |
+| Notification | канал window | проверка из окна | событие notification.tested |
+| Notification | другой канал | проверка | TOOL_UNAVAILABLE, записи нет |
 | Session | capturing / paused / blocked | стоп | остановлено, пропуск записан |
 | Session | paused | повторный стоп | остановлено, без нового эффекта |
 | Capture | после убийства процесса | новый запуск | не продолжает сам, пишет capture.gap |
@@ -20,4 +24,4 @@
 | Schema | версия n | шаг n+1 упал | версия остаётся n |
 | Update | файл выпуска | нет подписи minisign или хеш не сошёлся | файл не остаётся к установке |
 
-Идентификаторы: UC13, A15, UC23, A23, T10, UC25, UC28, F2.
+Идентификаторы: UC13, A15, UC23, A23, T10, UC25, UC28, F2, A02, A03, A04, H04, T19. Поток `WS /v1/events` в эту таблицу не входит.

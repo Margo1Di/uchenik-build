@@ -12,6 +12,7 @@ from uchenik.store import connect, now
 
 _KEY = re.compile(r"^[A-Za-z0-9_-]{8,128}$")
 _CONTEXT = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
+_TASK_PATH = re.compile(r"^/v1/tasks/([A-Za-z0-9_-]{8,80})(/result|/cancel|/resume)?$")
 _PATH_KEYS = {"directory", "path", "command", "file", "folder", "cwd", "root"}
 
 
@@ -46,7 +47,7 @@ def submit_task(arguments: dict) -> dict:
         task_id = str(uuid.uuid4())
         stamp = now()
         detail = json.dumps(
-            {"context_id": context_id, "source_refs": refs, "result": None},
+            {"context_id": context_id, "source_refs": refs, "result": None, "version": 1},
             ensure_ascii=False,
         )
         summary = "Задача записана. Она ещё не выполнена."
@@ -101,8 +102,9 @@ def get_result(task_id: str) -> dict:
     return view
 
 
-def cancel_task(task_id: str) -> dict:
+def cancel_task(task_id: str, expected_version: int | None = None) -> dict:
     db = connect()
+    changed = False
     try:
         db.execute("BEGIN IMMEDIATE")
         row = db.execute(
@@ -112,6 +114,13 @@ def cancel_task(task_id: str) -> dict:
         if row is None:
             db.rollback()
             return {"task_id": task_id, "status": "missing", "error": "NOT_FOUND", "summary": "Такой задачи нет.", "model_called": False}
+        version = _task_version(row["detail"])
+        if expected_version is not None and expected_version != version:
+            db.rollback()
+            view = _view(row)
+            view["error"] = "CONFLICT"
+            view["summary"] = "Задача уже изменилась. Открой её ещё раз."
+            return view
         if row["status"] in {"completed", "failed"}:
             db.rollback()
             view = _view(row)
@@ -119,19 +128,21 @@ def cancel_task(task_id: str) -> dict:
             view["summary"] = "Задача уже закончилась. Отменять нечего."
             return view
         if row["status"] != "cancelled":
-            extra = _extra(row["detail"])
-            extra["result"] = "Задача отменена."
+            detail = _with_version(row["detail"], version + 1, result="Задача отменена.")
             db.execute(
                 "UPDATE tasks SET status=?, summary=?, detail=?, updated_utc=? WHERE id=?",
-                ("cancelled", "Задача отменена.", json.dumps(extra, ensure_ascii=False), now(), task_id),
+                ("cancelled", "Задача отменена.", detail, now(), task_id),
             )
             db.commit()
+            changed = True
             row = db.execute(
                 "SELECT id, intent, status, summary, detail, created_utc, updated_utc FROM tasks WHERE id=?",
                 (task_id,),
             ).fetchone()
         else:
             db.rollback()
+        if changed:
+            _event("tasks", "task.cancel_requested", {"task_id": task_id})
         return _view(row)
     except Exception:
         if db.in_transaction:
@@ -153,19 +164,149 @@ def _row(task_id: str):
         db.close()
 
 
+def resume_task(task_id: str, expected_version: int) -> dict:
+    db = connect()
+    changed = False
+    try:
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute(
+            "SELECT id, intent, status, summary, detail, created_utc, updated_utc FROM tasks WHERE id=?",
+            (task_id,),
+        ).fetchone()
+        if row is None:
+            db.rollback()
+            return {"task_id": task_id, "status": "missing", "error": "NOT_FOUND", "summary": "Такой задачи нет.", "model_called": False}
+        version = _task_version(row["detail"])
+        if expected_version != version:
+            db.rollback()
+            view = _view(row)
+            view["error"] = "CONFLICT"
+            view["summary"] = "Задача уже изменилась. Открой её ещё раз."
+            return view
+        if row["status"] == "running":
+            db.rollback()
+            view = _view(row)
+            view["error"] = "CONFLICT"
+            view["summary"] = "Задача уже выполняется."
+            return view
+        if row["status"] != "queued":
+            detail = _with_version(row["detail"], version + 1)
+            db.execute(
+                "UPDATE tasks SET status=?, summary=?, detail=?, lease_owner='', lease_until='', updated_utc=? WHERE id=?",
+                ("queued", "Задача снова в очереди.", detail, now(), task_id),
+            )
+            db.commit()
+            changed = True
+            row = db.execute(
+                "SELECT id, intent, status, summary, detail, created_utc, updated_utc FROM tasks WHERE id=?",
+                (task_id,),
+            ).fetchone()
+        else:
+            db.rollback()
+        if changed:
+            _event("tasks", "task.queued", {"task_id": task_id})
+        return _view(row)
+    except Exception:
+        if db.in_transaction:
+            db.rollback()
+        raise
+    finally:
+        db.close()
+
+
+def http_task(method: str, path: str, payload: dict | None) -> tuple[int, dict] | None:
+    found = _TASK_PATH.fullmatch(path)
+    if not found:
+        return None
+    task_id, suffix = found.group(1), found.group(2) or ""
+    if method == "GET" and suffix == "":
+        return _http_status(task_status(task_id))
+    if method == "GET" and suffix == "/result":
+        view = get_result(task_id)
+        if view.get("error") == "NOT_READY":
+            return 409, _fail("NOT_READY", view["summary"])
+        return _http_status(view)
+    if method == "POST" and suffix == "/cancel":
+        version = _expected(payload or {})
+        if version is None:
+            return 400, _fail("VALIDATION_REQUIRED", "Нужна версия задачи.")
+        return _http_status(cancel_task(task_id, version))
+    if method == "POST" and suffix == "/resume":
+        version = _expected(payload or {})
+        if version is None:
+            return 400, _fail("VALIDATION_REQUIRED", "Нужна версия задачи.")
+        return _http_status(resume_task(task_id, version))
+    return None
+
+
+def _http_status(view: dict) -> tuple[int, dict]:
+    code = view.get("error")
+    if code == "NOT_FOUND":
+        return 404, _fail("NOT_FOUND", view["summary"])
+    if code in {"CONFLICT", "ALREADY_FINISHED", "NOT_READY"}:
+        return 409, _fail("CONFLICT" if code != "NOT_READY" else "NOT_READY", view["summary"])
+    return 200, view
+
+
+def _fail(code: str, summary: str) -> dict:
+    return {
+        "schema_version": 1,
+        "status": "failed",
+        "summary": summary,
+        "error": {"code": code, "detail": summary, "next_action": "Открой задачу ещё раз."},
+        "model_called": False,
+    }
+
+
+def _expected(payload: dict) -> int | None:
+    value = payload.get("expected_version")
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        return None
+    return value
+
+
 def _view(row) -> dict:
     extra = _extra(row["detail"])
     status = row["status"]
     return {
         "task_id": row["id"],
+        "id": row["id"],
         "status": status,
         "intent": row["intent"],
         "context_id": extra.get("context_id"),
         "summary": row["summary"],
+        "detail": row["summary"],
+        "version": _task_version(row["detail"]),
         "done": status in {"completed", "failed", "cancelled"},
         "error": None,
         "model_called": False,
     }
+
+
+def _task_version(detail: str) -> int:
+    value = _extra(detail).get("version")
+    if isinstance(value, int) and not isinstance(value, bool) and value >= 1:
+        return value
+    return 1
+
+
+def _with_version(detail: str, version: int, **updates) -> str:
+    extra = _extra(detail)
+    if not extra and detail and not str(detail).startswith("{"):
+        extra = {"note": str(detail)[:500]}
+    extra.update(updates)
+    extra["version"] = version
+    return json.dumps(extra, ensure_ascii=False)
+
+
+def _event(stream: str, kind: str, body: dict) -> None:
+    from uchenik.lifecycle import append_event
+
+    db = connect()
+    try:
+        append_event(db, stream, kind, body)
+    finally:
+        db.close()
 
 
 def _extra(detail: str) -> dict:

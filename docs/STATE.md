@@ -37,6 +37,7 @@
 | UC23, A23, T10, UC25, UC28 | SYNTHETIC_PASS | Уже закрыто #8, карта `docs/requirements-map.md` |
 | F2 | SYNTHETIC_PASS | `docs/contracts/states.md` |
 | T14 | SYNTHETIC_PASS | Автозапуск выключается, по умолчанию выключен |
+| A02–A04, H04, T19 | SYNTHETIC_PASS | Карточка, результат, отмена и продолжение задачи с версией. Проверка уведомления окна пишет событие, чужой канал честно недоступен. `core/tests/test_task_http.py` |
 | G7 | SYNTHETIC_PASS | `--profile` и тот же замер в CI на Windows и Mac |
 
 # Состояние приёмки

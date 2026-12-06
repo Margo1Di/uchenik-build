@@ -52,6 +52,8 @@
 | G7 | SYNTHETIC_PASS | `python -m uchenik --profile` против порога 450 МиБ и 10 с. Тот же замер в CI на Windows и Mac | Занятие с ASR на ноутбуке не измерялось |
 | T03 | SYNTHETIC_PASS | Память хранилища только при `UCHENIK_VAULT=memory` и не в frozen-программе | Детектор unittest убран |
 | T13 | SYNTHETIC_PASS | Открытый ключ `core/uchenik/update_public.key`. Секрет сборки `UPDATE_SIGNING_KEY`. Подпись считает cryptography, программа minisign в CI не ставится | Приватный ключ не в репозитории |
+| A02, A03, A04, H04 | SYNTHETIC_PASS | `GET /v1/tasks/{id}`, `GET /v1/tasks/{id}/result`, `POST /v1/tasks/{id}/cancel`, `POST /v1/tasks/{id}/resume`. Чужая версия даёт CONFLICT и не меняет задачу. `core/tests/test_task_http.py` | Поток `WS /v1/events` (A05) ещё не сделан |
+| T19 | SYNTHETIC_PASS | `POST /v1/notifications/test` для канала `window` пишет `notification.tested`. Другой канал — TOOL_UNAVAILABLE. Тот же тест | Системный тост не подменяется успехом |
 
 ## Зона обучения
 
