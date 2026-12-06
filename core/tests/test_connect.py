@@ -65,6 +65,62 @@ class ConnectTests(unittest.TestCase):
         self.assertIn("# Своё", text)
         self.assertIn("Ученик, пройди курс", text)
         self.assertNotIn("0.0.0.0", result["summary"])
+        self.assertIn("Перезапусти VS Code", result["summary"])
+        toml = (self.home / ".codex" / "config.toml").read_text(encoding="utf-8")
+        self.assertIn("[mcp_servers.uchenik]", toml)
+        kimi = json.loads((self.home / ".kimi" / "mcp.json").read_text(encoding="utf-8"))
+        self.assertIn("uchenik", kimi["mcpServers"])
+
+    def test_button_replaces_old_uchenik_path_and_keeps_other_json(self):
+        folder = self.home / "Library" / "Application Support" / "Code"
+        folder.mkdir(parents=True)
+        claude = self.home / ".claude.json"
+        claude.write_text(
+            json.dumps(
+                {
+                    "user": "keep-me",
+                    "mcpServers": {
+                        "foreign": {"command": "stay"},
+                        "uchenik": {
+                            "command": r"C:\Users\marga\AppData\Local\Ученик\uchenik-core.exe",
+                            "args": ["mcp"],
+                        },
+                    },
+                },
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+        codex = self.home / ".codex" / "config.toml"
+        codex.parent.mkdir(parents=True)
+        codex.write_text(
+            "[keep]\ny = 1\n\n[mcp_servers.uchenik]\ncommand = \"C:\\\\Users\\\\marga\\\\AppData\\\\Local\\\\Ученик\\\\uchenik-core.exe\"\nargs = [\"mcp\"]\n\n[other]\nx = 2\n",
+            encoding="utf-8",
+        )
+        result = connect_vscode_bundle(self.home, "Darwin")
+        self.assertEqual(result["status"], "completed")
+        saved = json.loads(claude.read_text(encoding="utf-8"))
+        self.assertEqual(saved["user"], "keep-me")
+        self.assertEqual(saved["mcpServers"]["foreign"]["command"], "stay")
+        command = saved["mcpServers"]["uchenik"]["command"]
+        self.assertNotIn("Ученик", command)
+        self.assertTrue((self.home / ".claude" / "skills" / "uchenik" / "SKILL.md").is_file())
+        toml = codex.read_text(encoding="utf-8")
+        self.assertIn("[keep]", toml)
+        self.assertIn("[other]", toml)
+        self.assertEqual(toml.count("[mcp_servers.uchenik]"), 1)
+        self.assertNotIn("Ученик", toml)
+        self.assertIn("Перезапусти VS Code", result["summary"])
+
+    def test_button_creates_claude_json_when_it_was_missing(self):
+        folder = self.home / "Library" / "Application Support" / "Code"
+        folder.mkdir(parents=True)
+        result = connect_vscode_bundle(self.home, "Darwin")
+        saved = json.loads((self.home / ".claude.json").read_text(encoding="utf-8"))
+        self.assertEqual(saved["mcpServers"]["uchenik"]["args"][-1], "mcp")
+        self.assertTrue((self.home / ".claude" / "skills" / "uchenik" / "SKILL.md").is_file())
+        self.assertIn("[mcp_servers.uchenik]", (self.home / ".codex" / "config.toml").read_text(encoding="utf-8"))
+        self.assertIn("Перезапусти VS Code", result["summary"])
 
     def test_http_mcp_searches_without_a_model(self):
         answer = handle({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})

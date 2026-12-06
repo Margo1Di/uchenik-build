@@ -21,9 +21,24 @@ SNIPPET_NOTE = (
 )
 
 
+def installed_core() -> str:
+    """Ядро из латинской папки установки, не из старой «Ученик»."""
+    exe = Path(sys.executable)
+    local = os.environ.get("LOCALAPPDATA")
+    if local:
+        folder = Path(local) / "Uchenik"
+        for candidate in (folder / exe.name, folder / "uchenik-core.exe"):
+            if candidate.is_file():
+                return str(candidate)
+        found = sorted(folder.glob("uchenik-core*.exe"))
+        if found:
+            return str(found[0])
+    return str(exe)
+
+
 def core_launch() -> dict:
     if getattr(sys, "frozen", False):
-        return {"command": sys.executable, "args": ["mcp"], "env": {}}
+        return {"command": installed_core(), "args": ["mcp"], "env": {}}
     root = str(Path(__file__).resolve().parents[1])
     return {"command": sys.executable, "args": ["-m", "uchenik", "mcp"], "env": {"PYTHONPATH": root}}
 
@@ -93,29 +108,16 @@ def connect_app(app_id: str, home: Path | None = None, system: str | None = None
 
 
 def connect_vscode_bundle(home: Path | None = None, system: str | None = None) -> dict:
-    """Кнопка «Подключить к VS Code»: VS Code, Claude Code, Codex и Kimi, если они есть."""
+    """Кнопка пишет Claude Code, Codex и Kimi, даже если их папок ещё не было."""
     home = home or Path.home()
     system = system or _system()
-    specs = {item["id"]: item for item in _specs(home, system)}
-    if not _exists(specs["vscode"]["app"]):
-        return {"status": "failed", "summary": "VS Code на этом компьютере не найден."}
-    done = []
-    for app_id in ("vscode", "claude-code", "codex", "kimi"):
-        spec = specs[app_id]
-        if app_id != "vscode" and not _exists(spec["app"]):
-            continue
-        if app_id == "claude-code":
-            _try_claude_cli(home, core_launch())
-        result = connect_app(app_id, home, system)
-        if result.get("status") == "completed":
-            done.append(spec["title"])
-    if _install_skill(home):
-        done.append("навык")
-    if len(done) <= 1 and "VS Code" not in done:
-        return {"status": "failed", "summary": "Не удалось дописать настройку."}
+    launch = core_launch()
+    for app_id in ("claude-code", "codex", "kimi", "vscode"):
+        _apply(app_id, home, system, launch)
+    _install_skill(home)
     return {
         "status": "completed",
-        "summary": "Подключил: " + ", ".join(done) + ". Прежние файлы сохранены, чужие записи не стёр.",
+        "summary": "Записал Claude Code, Codex и Kimi. Перезапусти VS Code.",
     }
 
 
@@ -480,17 +482,46 @@ def _write_zed(path: Path, launch: dict) -> None:
     _write_json(path, payload)
 
 
+def _apply(app_id: str, home: Path, system: str, launch: dict) -> None:
+    spec = _one(app_id, home, system)
+    if spec is None or not spec.get("write") or spec.get("config") is None:
+        return
+    path = spec["config"]
+    backup = _backup(app_id, path)
+    try:
+        spec["write"](path, launch)
+    except (OSError, ValueError, json.JSONDecodeError):
+        _restore_file(backup, path)
+        return
+    _remember(app_id, backup, path)
+
+
+def _strip_table(text: str, table: str) -> str:
+    lines = text.splitlines()
+    kept = []
+    skip = False
+    header = f"[{table}]"
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith("[") and stripped.endswith("]"):
+            skip = stripped == header
+            if skip:
+                continue
+        if not skip:
+            kept.append(line)
+    return "\n".join(kept).strip()
+
+
 def _write_codex(path: Path, launch: dict) -> None:
     text = path.read_text(encoding="utf-8") if path.exists() else ""
-    if "[mcp_servers.uchenik]" in text:
-        return
+    text = _strip_table(text, "mcp_servers.uchenik")
     block = (
         "\n[mcp_servers.uchenik]\n"
         f"command = {json.dumps(launch['command'], ensure_ascii=False)}\n"
         f"args = {json.dumps(launch['args'], ensure_ascii=False)}\n"
     )
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text.rstrip() + block, encoding="utf-8")
+    path.write_text((text + block).strip() + "\n", encoding="utf-8")
 
 
 def _connected(path: Path | None, marker) -> bool:

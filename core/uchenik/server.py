@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import json
 import mimetypes
+import os
 import socket
 import socketserver
+import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
@@ -455,7 +457,25 @@ def health() -> dict:
     }
 
 
+def _watch_parent() -> None:
+    raw = os.environ.get("UCHENIK_PARENT_PID", "").strip()
+    if not raw.isdigit():
+        return
+    pid = int(raw)
+
+    def loop() -> None:
+        while True:
+            time.sleep(2)
+            try:
+                os.kill(pid, 0)
+            except OSError:
+                os._exit(0)
+
+    threading.Thread(target=loop, name="uchenik-parent", daemon=True).start()
+
+
 def serve(port: int = PORT) -> None:
+    _watch_parent()
     server = LoopbackServer((HOST, port), Handler)
     print(f"PORT={port}", flush=True)
     server.serve_forever()

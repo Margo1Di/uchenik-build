@@ -20,6 +20,8 @@ class LabelTests(unittest.TestCase):
         self.assertIn("moonshot-ai.kimi-code-*", (ROOT / "program" / "08-kimi-code.md").read_text(encoding="utf-8"))
         conf = (ROOT / "src-tauri" / "windows" / "hooks.nsi").read_text(encoding="utf-8")
         self.assertIn("$LOCALAPPDATA\\Uchenik", conf)
+        rust = (ROOT / "src-tauri" / "src" / "main.rs").read_text(encoding="utf-8")
+        self.assertIn('windows_subsystem = "windows"', rust)
 
 
 if __name__ == "__main__":

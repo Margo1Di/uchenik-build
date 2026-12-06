@@ -329,6 +329,7 @@ jobs:
           mkdir -p dist-release
           if [ "${{ matrix.os }}" = "windows-latest" ]; then
             cp src-tauri/target/release/bundle/nsis/*.exe "dist-release/${name}"
+            python3 probes/check-subsystem.py "dist-release/${name}"
           else
             cp src-tauri/target/release/bundle/dmg/*.dmg "dist-release/${name}"
           fi

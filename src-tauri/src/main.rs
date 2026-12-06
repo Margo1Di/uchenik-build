@@ -1,6 +1,11 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 use std::net::TcpStream;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
+
+static CORE_PID: AtomicU32 = AtomicU32::new(0);
 
 use tauri::Manager;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
@@ -86,6 +91,45 @@ fn pick_folder(app: tauri::AppHandle) -> Option<String> {
         .map(|path| path.to_string())
 }
 
+fn stop_pid(pid: u32) {
+    if pid == 0 {
+        return;
+    }
+    #[cfg(windows)]
+    {
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        let _ = std::process::Command::new("taskkill")
+            .args(["/F", "/PID", &pid.to_string()])
+            .creation_flags(CREATE_NO_WINDOW)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = std::process::Command::new("kill")
+            .args(["-TERM", &pid.to_string()])
+            .status();
+    }
+}
+
+fn stop_stray_cores() {
+    #[cfg(windows)]
+    {
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        let _ = std::process::Command::new("powershell")
+            .args([
+                "-NoProfile",
+                "-Command",
+                "Get-Process | Where-Object { $_.ProcessName -like 'uchenik-core*' } | Stop-Process -Force",
+            ])
+            .creation_flags(CREATE_NO_WINDOW)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+    }
+}
+
 fn wait_for_core() -> bool {
     let start = Instant::now();
     while start.elapsed() < Duration::from_secs(8) {
@@ -160,16 +204,28 @@ fn main() {
         .invoke_handler(tauri::generate_handler![pick_folder])
         .setup(|app| {
             if !cfg!(debug_assertions) {
-                let command = app
-                    .shell()
-                    .sidecar("uchenik-core")
-                    .map_err(|err| std::io::Error::other(err.to_string()))?
-                    .env("NO_PROXY", "*")
-                    .env("no_proxy", "*");
-                let (_events, child) = command.spawn().map_err(|err| std::io::Error::other(err.to_string()))?;
-                std::mem::forget(child);
-                if !wait_for_core() {
-                    eprintln!("Ядро не открыло порт 8765 за 8 секунд.");
+                stop_stray_cores();
+                thread::sleep(Duration::from_millis(300));
+                let busy = std::net::TcpStream::connect_timeout(
+                    &"127.0.0.1:8765".parse().unwrap(),
+                    Duration::from_millis(200),
+                )
+                .is_ok();
+                if !busy {
+                    let command = app
+                        .shell()
+                        .sidecar("uchenik-core")
+                        .map_err(|err| std::io::Error::other(err.to_string()))?
+                        .env("NO_PROXY", "*")
+                        .env("no_proxy", "*")
+                        .env("UCHENIK_PARENT_PID", std::process::id().to_string());
+                    let (_events, child) = command.spawn().map_err(|err| std::io::Error::other(err.to_string()))?;
+                    CORE_PID.store(child.pid(), Ordering::SeqCst);
+                    std::mem::forget(_events);
+                    std::mem::forget(child);
+                    if !wait_for_core() {
+                        eprintln!("Ядро не открыло порт 8765 за 8 секунд.");
+                    }
                 }
             }
             fit_work_area(app);
@@ -178,6 +234,11 @@ fn main() {
             install_russian_menu(app.handle())?;
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("не удалось открыть окно Ученика");
+        .build(tauri::generate_context!())
+        .expect("не удалось открыть окно Ученика")
+        .run(|_app, event| {
+            if let tauri::RunEvent::Exit = event {
+                stop_pid(CORE_PID.load(Ordering::SeqCst));
+            }
+        });
 }
