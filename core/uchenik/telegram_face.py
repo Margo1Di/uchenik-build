@@ -15,6 +15,7 @@ from uchenik.telegram_bot import (
     reminders_public,
 )
 from uchenik.telegram_read import public_status, revoke_source, save_api, set_plan
+from uchenik.telegram_use import connect_from_form, desktop_ready
 from uchenik.telegram_vault import VaultError
 
 
@@ -28,13 +29,25 @@ def status() -> dict:
     except VaultError as exc:
         base["bot"] = {"connected": False, "token_set": False, "pairing": False, "pairing_code": None, "note": str(exc)}
     base["reminders"] = reminders_public()
-    base["live"] = bool((base.get("bot") or {}).get("token_set"))
+    ready = desktop_ready()
+    base["desktop"] = ready
+    base["live"] = ready
+    if ready and not base.get("revoked"):
+        base["note"] = "Telegram подключён. Учебные папки читаются этим же входом."
     return base
 
 
 def post(db, payload: dict) -> dict:
     if not isinstance(payload, dict):
         raise ValueError("Не понял запрос.")
+    if payload.get("desktop"):
+        connect_from_form(
+            passcode=str(payload.get("passcode") or ""),
+            password=str(payload.get("password") or ""),
+        )
+        result = status()
+        result["summary"] = "Telegram подключён."
+        return result
     if payload.get("bot_clear"):
         disconnect_bot()
         return status()

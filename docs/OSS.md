@@ -16,8 +16,10 @@
 | Маленькая русская модель | https://github.com/alphacep/vosk-api и выпуск sherpa-onnx `asr-models` | Apache-2.0 | Файл речи, не входит в установщик |
 | Чтение звука | https://github.com/PyAV-Org/PyAV | BSD | Разбор записи с микрофона |
 | Числа для звука | https://github.com/numpy/numpy | BSD-3-Clause | Тот же звук |
-| Секрет Telegram на компьютере | https://github.com/jaraco/keyring | MIT | Токен бота не лежит в обычном файле |
-| Бот Telegram | https://github.com/aiogram/aiogram | MIT | Токен BotFather, код привязки и long polling. Rust-библиотеки teloxide и frankenstein не подошли: бот живёт в ядре на Python рядом с записями |
+| Вход через Telegram Desktop | комплект Штирлица 2026-12-05, файлы в `vendor/shtirlits` без правок; библиотека https://github.com/DedInc/opentele2 1.2.1 | MIT | Отдельная сессия CreateNewSession. Номер приложения ученик не вводит |
+| Клиент этой сессии | https://github.com/LonamiWebs/Telethon 1.44.0 | MIT | Чтение вызывает Штирлиц, не новый клиент |
+| Зависимость opentele2 1.2.1 | https://github.com/Mayuri-Chan/tgcrypto-pyrofork | LGPL-3.0 | Ставится пакетом, исходник в репозиторий не копируется |
+| Секрет Telegram на компьютере | https://github.com/jaraco/keyring | MIT | Связка ключей на Mac. На Windows сессию шифрует DPAPI из файла Штирлица |
 | Упаковка ядра | https://github.com/pyinstaller/pyinstaller | GPL с исключением загрузчика | Только сборка файла, не плата |
 | Кэш Rust в сборке | https://github.com/Swatinem/rust-cache | MIT | Только сборка |
 

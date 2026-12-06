@@ -137,7 +137,7 @@ def public_status() -> dict:
 def _note(source: dict) -> str:
     if source.get("revoked"):
         return "Доступ к учебным каналам отозван."
-    return "Перешли пост из канала своему боту. Я сохраню текст."
+    return "Нажми «Подключить Telegram»."
 
 
 def save_api(api_id: str, api_hash: str, *, consent: bool = False) -> dict:

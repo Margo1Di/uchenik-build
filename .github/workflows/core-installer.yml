@@ -82,6 +82,7 @@ jobs:
           pyinstaller --noconfirm --clean --onefile --noconsole --name uchenik-core \
             --paths core \
             --add-data "ui;ui" \
+            --add-data "program;program" \
             --collect-submodules uchenik \
             --hidden-import openai \
             --hidden-import mcp.server.fastmcp \
@@ -91,6 +92,9 @@ jobs:
             --collect-submodules keyring \
             --hidden-import aiogram \
             --hidden-import aiohttp \
+            --hidden-import telethon \
+            --hidden-import opentele2 \
+            --collect-all opentele2 \
             --hidden-import sherpa_onnx \
             --collect-all sherpa_onnx \
             --collect-all av \
@@ -199,6 +203,7 @@ jobs:
           pyinstaller --noconfirm --clean --onefile --noconsole --name uchenik-core \
             --paths core \
             --add-data "ui${{ matrix.sep }}ui" \
+            --add-data "program${{ matrix.sep }}program" \
             --collect-submodules uchenik \
             --hidden-import openai \
             --hidden-import mcp.server.fastmcp \
@@ -208,6 +213,9 @@ jobs:
             --collect-submodules keyring \
             --hidden-import aiogram \
             --hidden-import aiohttp \
+            --hidden-import telethon \
+            --hidden-import opentele2 \
+            --collect-all opentele2 \
             --hidden-import sherpa_onnx \
             --collect-all sherpa_onnx \
             --collect-all av \

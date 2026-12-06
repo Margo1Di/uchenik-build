@@ -6,7 +6,7 @@
 """
 
 BORROW = {
-    "source": "Собственный комплект Штирлица 2026-12-05: tools/telegram_reader.py, telegram_folders.py, telegram_setup.py",
+    "source": "Собственный комплект Штирлица 2026-12-05: tools/desktop_login.py, desktop_setup.py, telegram_reader.py, telegram_folders.py. Копия без правок: vendor/shtirlits",
     "inspected": "2026-12-05",
     "mechanism": [
         "чтение истории только у заранее выбранного источника",
@@ -24,6 +24,6 @@ BORROW = {
     "telethon_mentioned_in_addendum": "1.44.0",
     "opentele_mentioned_in_addendum": "1.2.1",
     "license_note": "Отдельной лицензии на файл в комплекте нет. Перенос механизма разрешает дополнение 0.3 владельца. Чужие ключи не встроены.",
-    "live": "BLOCKED",
-    "reason": "Живой вход и отдельная проверка Windows и macOS требуют своего разрешения и среды. Здесь этого нет.",
+    "live": "shtirlits",
+    "reason": "Кнопка вызывает login_desktop из копий Штирлица. Сборка сама в аккаунт не входит. Проверка идёт без живого аккаунта.",
 }
