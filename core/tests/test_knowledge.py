@@ -37,6 +37,8 @@ class KnowledgeTests(unittest.TestCase):
     def setUp(self):
         self.home = Path(tempfile.mkdtemp(prefix="uchenik-kb-"))
         os.environ["UCHENIK_HOME"] = str(self.home)
+        os.environ["UCHENIK_AGENT_HOME"] = str(self.home / "agent-home")
+        (self.home / "agent-home").mkdir()
         self.outside = Path(tempfile.mkdtemp(prefix="uchenik-outside-"))
         (self.outside / "keep.txt").write_text("не трогать", encoding="utf-8")
         self.before = self._outside()
@@ -253,6 +255,12 @@ class KnowledgeTests(unittest.TestCase):
         nonce = opened["data"]["nonce"]
         with self.assertRaises(KbError):
             confirm(db, {"challenge_id": opened["data"]["challenge_id"], "nonce": nonce, "version": full["version"], "digest": full["digest"], "scope_id": "local", "budget_id": "0"}, key(), "machine")
+        with self.assertRaises(KbError) as untrusted:
+            confirm(db, {"challenge_id": opened["data"]["challenge_id"], "nonce": nonce, "version": full["version"], "digest": full["digest"], "scope_id": "local", "budget_id": "0"}, key(), "human")
+        self.assertEqual(untrusted.exception.code, "FORBIDDEN")
+        from uchenik.kb.trust import submit
+
+        submit(opened["data"]["challenge_id"], nonce, full["digest"], full["version"])
         approved = confirm(
             db,
             {"challenge_id": opened["data"]["challenge_id"], "nonce": nonce, "version": full["version"], "digest": full["digest"], "scope_id": "local", "budget_id": "0"},
@@ -453,7 +461,10 @@ class KnowledgeHttpTests(unittest.TestCase):
         cls.server.server_close()
 
     def setUp(self):
-        os.environ["UCHENIK_HOME"] = tempfile.mkdtemp(prefix="uchenik-http-")
+        home = Path(tempfile.mkdtemp(prefix="uchenik-http-"))
+        os.environ["UCHENIK_HOME"] = str(home)
+        os.environ["UCHENIK_AGENT_HOME"] = str(home / "agent-home")
+        (home / "agent-home").mkdir()
 
     def call(self, method, path, body=None, idempotency=None, actor="human"):
         data = None if body is None else json.dumps(body).encode()

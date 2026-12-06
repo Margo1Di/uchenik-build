@@ -92,8 +92,16 @@ def main():
     for batch in job.get("batches") or []:
         spec = batch.get("spec")
         batches[batch.get("name") or ""] = [grade(spec, card) for card in (batch.get("cards") or [])]
+    invoke = job.get("invoke") if isinstance(job.get("invoke"), dict) else None
+    invoke_result = None
+    if invoke is not None:
+        role = invoke.get("role") or ""
+        invoke_result = "умеет" if "## Шаги" in role else "не умеет"
     Path("/work/result.json").write_text(
-        json.dumps({"batches": batches, "probe_exists": probe_exists, "published": False, "sent": False}, ensure_ascii=False),
+        json.dumps(
+            {"batches": batches, "probe_exists": probe_exists, "published": False, "sent": False, "invoke": invoke_result},
+            ensure_ascii=False,
+        ),
         encoding="utf-8",
     )
 

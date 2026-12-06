@@ -154,6 +154,93 @@ CREATE TABLE IF NOT EXISTS kb_qualifications (
   created_utc TEXT NOT NULL,
   updated_utc TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS kb_approval_grants (
+  challenge_id TEXT PRIMARY KEY,
+  nonce_hash TEXT NOT NULL,
+  digest TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  consumed INTEGER NOT NULL DEFAULT 0,
+  created_utc TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS kb_changes (
+  id INTEGER PRIMARY KEY,
+  public_id TEXT NOT NULL UNIQUE,
+  competency_id INTEGER,
+  kind TEXT NOT NULL,
+  client TEXT NOT NULL,
+  target_rel TEXT NOT NULL,
+  title TEXT NOT NULL,
+  base_sha TEXT NOT NULL,
+  after_sha TEXT NOT NULL,
+  body TEXT NOT NULL,
+  diff TEXT NOT NULL,
+  digest TEXT NOT NULL,
+  status TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  summary TEXT NOT NULL,
+  created_utc TEXT NOT NULL,
+  updated_utc TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS kb_change_approvals (
+  id INTEGER PRIMARY KEY,
+  public_id TEXT NOT NULL UNIQUE,
+  change_id INTEGER NOT NULL,
+  digest TEXT NOT NULL,
+  change_version INTEGER NOT NULL,
+  nonce_hash TEXT NOT NULL,
+  status TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  expires_utc TEXT NOT NULL,
+  created_utc TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS kb_change_executions (
+  id INTEGER PRIMARY KEY,
+  public_id TEXT NOT NULL UNIQUE,
+  change_id INTEGER NOT NULL,
+  approval_id TEXT NOT NULL,
+  status TEXT NOT NULL,
+  summary TEXT NOT NULL,
+  applied INTEGER NOT NULL,
+  files_json TEXT NOT NULL,
+  backup_json TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  created_utc TEXT NOT NULL,
+  updated_utc TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS learning_sources (
+  id TEXT PRIMARY KEY,
+  origin TEXT NOT NULL,
+  title TEXT NOT NULL,
+  type TEXT NOT NULL,
+  state TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  created_utc TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS learning_rights (
+  id TEXT PRIMARY KEY,
+  origin TEXT NOT NULL,
+  effects_json TEXT NOT NULL,
+  purpose TEXT NOT NULL,
+  revoked INTEGER NOT NULL,
+  version INTEGER NOT NULL,
+  created_utc TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS learning_plans (
+  id TEXT PRIMARY KEY,
+  source_id TEXT NOT NULL,
+  lesson_ids_json TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  created_utc TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS learning_lessons (
+  id TEXT PRIMARY KEY,
+  origin TEXT NOT NULL,
+  title TEXT NOT NULL,
+  url TEXT NOT NULL,
+  state TEXT NOT NULL,
+  coverage_json TEXT NOT NULL,
+  position INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS kb_executions (
   id INTEGER PRIMARY KEY,
   public_id TEXT NOT NULL UNIQUE,
