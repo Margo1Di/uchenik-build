@@ -239,7 +239,6 @@ jobs:
             --collect-submodules telethon \
             --hidden-import opentele2 \
             --collect-submodules opentele2 \
-            --hidden-import tgcrypto \
             --hidden-import sherpa_onnx \
             --collect-all sherpa_onnx \
             --collect-all av \
@@ -399,8 +398,7 @@ jobs:
           set -euo pipefail
           version=$(python3 -c 'import json; print(json.load(open("src-tauri/tauri.conf.json"))["version"])')
           tag="uchenik-v${version}-${{ github.run_id }}"
-          python3 -c 'import zipfile; from pathlib import Path; z=zipfile.ZipFile("dist-release/Uchenik_windows-evidence.zip","w");
-[z.write(name) for name in ("app-opis.png","app-predlozheniya.png","app-learning.png") if Path(name).is_file()]'
+          python3 -c 'import zipfile; from pathlib import Path; z=zipfile.ZipFile("dist-release/Uchenik_windows-evidence.zip","w"); [z.write(name) for name in ("app-opis.png","app-predlozheniya.png","app-learning.png") if Path(name).is_file()]; z.close()'
           gh release create "$tag" \
             --draft \
             --prerelease \
@@ -425,8 +423,7 @@ jobs:
             sleep 15
           done
           test "$ready" = "1"
-          python3 -c 'import zipfile; from pathlib import Path; z=zipfile.ZipFile("dist-release/evidence-${{ matrix.target }}.zip","w");
-[z.write(name) for name in ("app-opis.png","app-predlozheniya.png") if Path(name).is_file()]'
+          python3 -c 'import zipfile; from pathlib import Path; z=zipfile.ZipFile("dist-release/evidence-${{ matrix.target }}.zip","w"); [z.write(name) for name in ("app-opis.png","app-predlozheniya.png") if Path(name).is_file()]; z.close()'
           gh release upload "$tag" "dist-release/${name}" "dist-release/evidence-${{ matrix.target }}.zip" --clobber
 
   release:
